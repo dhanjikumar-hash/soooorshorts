@@ -248,6 +248,12 @@ WHISPER_TEMPERATURE = (0.0, 0.2)
 DEFAULT_NUM_CLIPS = int(os.getenv("MAX_CLIPS", "5"))
 MIN_VIRAL_SCORE = float(os.getenv("MIN_VIRAL_SCORE", "6.0"))
 
+# Parallel Processing Settings
+MAX_PARALLEL_CLIPS = int(os.getenv("MAX_PARALLEL_CLIPS", "4"))
+MAX_PARALLEL_SUBTITLES = int(os.getenv("MAX_PARALLEL_SUBTITLES", "2"))
+ANALYSIS_BATCH_SIZE = int(os.getenv("ANALYSIS_BATCH_SIZE", "8"))
+MAX_WORKERS = int(os.getenv("MAX_WORKERS", "4"))
+
 # Analysis Settings
 CHUNK_STRATEGY = "sliding"  # Options: "smart", "sliding", "semantic", "fixed"
 CHUNK_DURATION = 30  # For fixed strategy

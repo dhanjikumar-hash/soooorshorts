@@ -4,8 +4,11 @@ from typing import List, Dict, Optional
 import tempfile
 import os
 import re
+from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor, as_completed
+import threading
+import multiprocessing
 
-from config import SUBTITLE_STYLE, VERTICAL_SUBTITLE_STYLE, OUTPUTS_DIR, SUBTITLE_TEMPLATES
+from config import SUBTITLE_STYLE, VERTICAL_SUBTITLE_STYLE, OUTPUTS_DIR, SUBTITLE_TEMPLATES, MAX_PARALLEL_SUBTITLES
 from modules.transcriber import VideoTranscriber
 from utils.video_metadata import get_video_info
 
@@ -503,6 +506,86 @@ class SubtitleGenerator:
             ):
                 return True
         return False
+
+    def add_subtitles_to_multiple_clips(self, clip_data_list: List[Dict], 
+                                      transcript: Dict, 
+                                      style_template: str = "Classic",
+                                      progress_callback=None) -> List[str]:
+        """Add subtitles to multiple clips in parallel for faster processing"""
+        
+        def process_single_clip(clip_data):
+            try:
+                result = self.add_subtitles(
+                    clip_data['video_path'],
+                    transcript,
+                    clip_data['start_time'],
+                    clip_data['end_time'],
+                    clip_data.get('output_name'),
+                    clip_data.get('vertical_format', True),
+                    clip_data.get('clip_start_time'),
+                    style_template,
+                    clip_data.get('language', 'en')
+                )
+                return result
+            except Exception as e:
+                print(f"Failed to add subtitles to {clip_data.get('output_name', 'clip')}: {e}")
+                return None
+        
+        # Use ThreadPoolExecutor for I/O bound subtitle processing
+        max_workers = min(MAX_PARALLEL_SUBTITLES, len(clip_data_list))
+        completed_clips = []
+        completed_count = 0
+        
+        with ThreadPoolExecutor(max_workers=max_workers) as executor:
+            # Submit all subtitle tasks
+            future_to_clip = {
+                executor.submit(process_single_clip, clip_data): i 
+                for i, clip_data in enumerate(clip_data_list)
+            }
+            
+            # Collect results as they complete
+            for future in as_completed(future_to_clip):
+                result = future.result()
+                if result:
+                    completed_clips.append(result)
+                
+                completed_count += 1
+                if progress_callback:
+                    progress_callback(completed_count, len(clip_data_list))
+        
+        return completed_clips
+
+    @staticmethod
+    def process_clip_subtitles_batch(clip_paths: List[str], 
+                                   transcript: Dict,
+                                   metadata_list: List[Dict],
+                                   style_template: str = "Classic",
+                                   progress_callback=None) -> List[str]:
+        """Static method for batch processing subtitles with metadata"""
+        generator = SubtitleGenerator()
+        
+        # Prepare clip data for parallel processing
+        clip_data_list = []
+        for i, clip_path in enumerate(clip_paths):
+            metadata = metadata_list[i] if i < len(metadata_list) else {}
+            
+            clip_data = {
+                'video_path': clip_path,
+                'start_time': metadata.get('original_start', metadata.get('start_time', 0)),
+                'end_time': metadata.get('original_end', metadata.get('end_time', 60)),
+                'output_name': Path(clip_path).stem,
+                'vertical_format': True,
+                'clip_start_time': metadata.get('start_time', 0),
+                'language': 'en'
+            }
+            clip_data_list.append(clip_data)
+        
+        return generator.add_subtitles_to_multiple_clips(
+            clip_data_list, 
+            transcript, 
+            style_template,
+            progress_callback
+        )
 
 
 if __name__ == "__main__":

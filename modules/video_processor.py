@@ -1,9 +1,24 @@
 import ffmpeg
+import cv2
+import numpy as np
 from pathlib import Path
-from typing import List, Dict, Optional
+from typing import List, Dict, Optional, Tuple
+from concurrent.futures import ThreadPoolExecutor, as_completed
+import threading
+import time
 
-from config import OUTPUTS_DIR, VIDEO_CODEC, AUDIO_CODEC, CLIP_BUFFER_SECONDS
+from config import OUTPUTS_DIR, VIDEO_CODEC, AUDIO_CODEC, CLIP_BUFFER_SECONDS, MAX_PARALLEL_CLIPS
 from utils.video_metadata import get_video_info as load_video_info
+
+# Load OpenCV face detector (built-in, no extra install needed)
+_FACE_CASCADE = None
+
+def _get_face_cascade():
+    global _FACE_CASCADE
+    if _FACE_CASCADE is None:
+        cascade_path = cv2.data.haarcascades + 'haarcascade_frontalface_default.xml'
+        _FACE_CASCADE = cv2.CascadeClassifier(cascade_path)
+    return _FACE_CASCADE
 
 
 class VideoProcessor:
@@ -99,6 +114,7 @@ class VideoProcessor:
     
     def extract_multiple_clips(self, video_path: str, moments: List[Dict], 
                              prefix: str = "viral_clip") -> List[str]:
+        """Extract multiple clips sequentially (old method)"""
         output_paths = []
         
         for i, moment in enumerate(moments):
@@ -128,6 +144,76 @@ class VideoProcessor:
             except Exception as e:
                 # Failed to extract clip
                 continue
+        
+        return output_paths
+    
+    def extract_multiple_clips_parallel(self, video_path: str, moments: List[Dict], 
+                                      prefix: str = "viral_clip", 
+                                      progress_callback=None) -> List[str]:
+        """Extract multiple clips in parallel for faster processing"""
+        output_paths = []
+        completed_count = 0
+        lock = threading.Lock()
+        
+        def extract_single_clip(i, moment):
+            nonlocal completed_count
+            try:
+                output_name = f"{prefix}_{i+1}_score_{moment['score']:.1f}"
+                output_path = self.extract_clip(
+                    video_path,
+                    moment['start'],
+                    moment['end'],
+                    output_name
+                )
+                
+                # Save metadata
+                metadata_path = Path(output_path).with_suffix('.json')
+                import json
+                with open(metadata_path, 'w') as f:
+                    json.dump({
+                        'original_video': str(video_path),
+                        'start_time': moment['start'],
+                        'end_time': moment['end'],
+                        'duration': moment['duration'],
+                        'score': moment['score'],
+                        'reason': moment['reason'],
+                        'text_preview': moment.get('text', ''),
+                        'clip_index': i + 1
+                    }, f, indent=2)
+                
+                with lock:
+                    completed_count += 1
+                    if progress_callback:
+                        progress_callback(completed_count, len(moments))
+                
+                return output_path
+                
+            except Exception as e:
+                print(f"Failed to extract clip {i+1}: {e}")
+                with lock:
+                    completed_count += 1
+                    if progress_callback:
+                        progress_callback(completed_count, len(moments))
+                return None
+        
+        # Use ThreadPoolExecutor for parallel processing
+        max_workers = min(MAX_PARALLEL_CLIPS, len(moments))
+        
+        with ThreadPoolExecutor(max_workers=max_workers) as executor:
+            # Submit all clip extraction tasks
+            future_to_index = {
+                executor.submit(extract_single_clip, i, moment): i 
+                for i, moment in enumerate(moments)
+            }
+            
+            # Collect results as they complete
+            for future in as_completed(future_to_index):
+                result = future.result()
+                if result:
+                    output_paths.append(result)
+        
+        # Sort output paths by clip index to maintain order
+        output_paths.sort(key=lambda x: int(Path(x).stem.split('_')[-1].split('.')[0]) if '_' in Path(x).stem else 0)
         
         return output_paths
     
