@@ -31,8 +31,141 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     });
 
-    setTimeout(checkSystem, 800);
+    // Color picker hex display
+    document.getElementById('textColor').addEventListener('input', (e) => {
+        document.getElementById('textColorHex').textContent = e.target.value;
+        updatePreview();
+    });
+    document.getElementById('strokeColor').addEventListener('input', (e) => {
+        document.getElementById('strokeColorHex').textContent = e.target.value;
+        updatePreview();
+    });
+    document.getElementById('shadowColor').addEventListener('input', (e) => {
+        document.getElementById('shadowColorHex').textContent = e.target.value;
+        updatePreview();
+    });
+
+    // Initial preview (hidden by default)
+    // updatePreview();
+
+    // Restore state from localStorage
+    restoreState();
+
+    // System check removed from auto-load - user can click button to check manually
 });
+
+// ── State Management ──────────────────────────────────────────
+function saveState() {
+    const state = {
+        currentJobId,
+        uploadedPath,
+        formData: {
+            videoUrl: document.getElementById('videoUrl').value,
+            quality: document.getElementById('quality').value,
+            numClips: document.getElementById('numClips').value,
+            minScore: document.getElementById('minScore').value,
+            subtitleStyle: document.getElementById('subtitleStyle').value,
+            outputFormat: document.getElementById('outputFormat').value,
+            aspectRatio: document.getElementById('aspectRatio').value,
+            addSubtitles: document.getElementById('addSubtitles').checked,
+            aiProvider: document.getElementById('aiProvider').value,
+            language: document.getElementById('language').value,
+            subtitleFont: document.getElementById('subtitleFont').value,
+            textColor: document.getElementById('textColor').value,
+            strokeColor: document.getElementById('strokeColor').value,
+            shadowColor: document.getElementById('shadowColor').value,
+            fontSize: document.getElementById('fontSize').value,
+            strokeWidth: document.getElementById('strokeWidth').value,
+            textShadow: document.getElementById('textShadow').value,
+            maxWords: document.getElementById('maxWords').value,
+            subtitlePosition: document.getElementById('subtitlePosition').value,
+        },
+        timestamp: Date.now()
+    };
+    localStorage.setItem('viralClipsState', JSON.stringify(state));
+}
+
+function restoreState() {
+    try {
+        const saved = localStorage.getItem('viralClipsState');
+        if (!saved) return;
+
+        const state = JSON.parse(saved);
+        
+        // Check if state is recent (within 1 hour)
+        if (Date.now() - state.timestamp > 3600000) {
+            localStorage.removeItem('viralClipsState');
+            return;
+        }
+
+        // Restore form data
+        if (state.formData) {
+            document.getElementById('videoUrl').value = state.formData.videoUrl || '';
+            document.getElementById('quality').value = state.formData.quality || '720p';
+            document.getElementById('numClips').value = state.formData.numClips || 5;
+            document.getElementById('minScore').value = state.formData.minScore || 6.0;
+            document.getElementById('scoreDisplay').textContent = parseFloat(state.formData.minScore || 6.0).toFixed(1);
+            document.getElementById('subtitleStyle').value = state.formData.subtitleStyle || 'Classic';
+            document.getElementById('outputFormat').value = state.formData.outputFormat || 'vertical';
+            document.getElementById('aspectRatio').value = state.formData.aspectRatio || '9:16';
+            document.getElementById('addSubtitles').checked = state.formData.addSubtitles !== false;
+            document.getElementById('aiProvider').value = state.formData.aiProvider || 'ollama';
+            document.getElementById('language').value = state.formData.language || 'auto';
+            document.getElementById('subtitleFont').value = state.formData.subtitleFont || 'Arial Bold';
+            document.getElementById('textColor').value = state.formData.textColor || '#ffffff';
+            document.getElementById('strokeColor').value = state.formData.strokeColor || '#000000';
+            document.getElementById('shadowColor').value = state.formData.shadowColor || '#000000';
+            document.getElementById('fontSize').value = state.formData.fontSize || 120;
+            document.getElementById('strokeWidth').value = state.formData.strokeWidth || 8;
+            document.getElementById('textShadow').value = state.formData.textShadow || 8;
+            document.getElementById('maxWords').value = state.formData.maxWords || 2;
+            document.getElementById('subtitlePosition').value = state.formData.subtitlePosition || 70;
+            document.getElementById('fontSizeDisplay').textContent = state.formData.fontSize || 120;
+            document.getElementById('strokeWidthDisplay').textContent = state.formData.strokeWidth || 8;
+            document.getElementById('shadowDisplay').textContent = state.formData.textShadow || 8;
+            document.getElementById('wordsDisplay').textContent = state.formData.maxWords || 2;
+            document.getElementById('positionDisplay').textContent = (state.formData.subtitlePosition || 70) + '%';
+            document.getElementById('textColorHex').textContent = state.formData.textColor || '#ffffff';
+            document.getElementById('strokeColorHex').textContent = state.formData.strokeColor || '#000000';
+            document.getElementById('shadowColorHex').textContent = state.formData.shadowColor || '#000000';
+            
+            // Update format buttons
+            setFormat(state.formData.outputFormat || 'vertical');
+        }
+
+        // Restore job if it was processing
+        if (state.currentJobId) {
+            currentJobId = state.currentJobId;
+            uploadedPath = state.uploadedPath || '';
+            
+            // Check job status
+            fetch('/api/status/' + currentJobId)
+                .then(res => res.json())
+                .then(data => {
+                    if (data.status === 'completed') {
+                        // Show results
+                        showResults(data.result, data.ready_clips, data.video_file);
+                    } else if (data.status === 'error') {
+                        // Show error
+                        showStatus('Previous job failed: ' + data.error, 'error');
+                        localStorage.removeItem('viralClipsState');
+                    } else {
+                        // Resume polling
+                        showProgressPanel();
+                        setProcessing(true);
+                        startPolling();
+                        showStatus('Resuming previous job...', 'info');
+                    }
+                })
+                .catch(() => {
+                    localStorage.removeItem('viralClipsState');
+                });
+        }
+    } catch (err) {
+        console.error('Failed to restore state:', err);
+        localStorage.removeItem('viralClipsState');
+    }
+}
 
 // ── Source Tabs ───────────────────────────────────────────────
 function switchSource(type, btn) {
@@ -45,8 +178,222 @@ function switchSource(type, btn) {
 // ── Format Toggle ─────────────────────────────────────────────
 function setFormat(fmt) {
     document.getElementById('outputFormat').value = fmt;
-    document.getElementById('fmtVertical').classList.toggle('active',   fmt === 'vertical');
-    document.getElementById('fmtHorizontal').classList.toggle('active', fmt === 'horizontal');
+    const fmtVertical = document.getElementById('fmtVertical');
+    const fmtHorizontal = document.getElementById('fmtHorizontal');
+    if (fmtVertical) fmtVertical.classList.toggle('active', fmt === 'vertical');
+    if (fmtHorizontal) fmtHorizontal.classList.toggle('active', fmt === 'horizontal');
+}
+
+function updateFormatFromAspect() {
+    const aspectRatio = document.getElementById('aspectRatio').value;
+    // Set output format based on aspect ratio
+    if (aspectRatio === '16:9') {
+        document.getElementById('outputFormat').value = 'horizontal';
+    } else {
+        document.getElementById('outputFormat').value = 'vertical';
+    }
+    // Update preview
+    updatePreview();
+}
+
+// ── Toggle Preview ────────────────────────────────────────────
+function togglePreview() {
+    const preview = document.getElementById('subtitlePreview');
+    const icon = document.getElementById('previewToggleIcon');
+    
+    if (preview.classList.contains('d-none')) {
+        preview.classList.remove('d-none');
+        icon.style.transform = 'rotate(180deg)';
+        updatePreview();
+    } else {
+        preview.classList.add('d-none');
+        icon.style.transform = 'rotate(0deg)';
+    }
+}
+
+// ── Apply Theme ───────────────────────────────────────────────
+function applyThemeFromDropdown() {
+    const theme = document.getElementById('themePreset').value;
+    if (!theme) return; // Custom selected
+    applyTheme(theme);
+}
+
+function applyTheme(theme) {
+    const themes = {
+        classic: {
+            font: 'Arial Bold',
+            textColor: '#ffffff',
+            strokeColor: '#000000',
+            shadowColor: '#000000',
+            fontSize: 120,
+            strokeWidth: 8,
+            textShadow: 12
+        },
+        yellow: {
+            font: 'Impact',
+            textColor: '#ffff00',
+            strokeColor: '#000000',
+            shadowColor: '#000000',
+            fontSize: 130,
+            strokeWidth: 10,
+            textShadow: 18
+        },
+        neon: {
+            font: 'Futura Bold',
+            textColor: '#00ffff',
+            strokeColor: '#ff00ff',
+            shadowColor: '#ff00ff',
+            fontSize: 115,
+            strokeWidth: 8,
+            textShadow: 24
+        },
+        fire: {
+            font: 'Impact',
+            textColor: '#ff6600',
+            strokeColor: '#ff0000',
+            shadowColor: '#ff0000',
+            fontSize: 130,
+            strokeWidth: 9,
+            textShadow: 20
+        },
+        ocean: {
+            font: 'Montserrat Bold',
+            textColor: '#00ccff',
+            strokeColor: '#0066cc',
+            shadowColor: '#0066cc',
+            fontSize: 120,
+            strokeWidth: 8,
+            textShadow: 16
+        },
+        gold: {
+            font: 'Bebas Neue',
+            textColor: '#ffd700',
+            strokeColor: '#8b4513',
+            shadowColor: '#8b4513',
+            fontSize: 140,
+            strokeWidth: 10,
+            textShadow: 22
+        }
+    };
+    
+    const t = themes[theme];
+    if (!t) return;
+    
+    document.getElementById('subtitleFont').value = t.font;
+    document.getElementById('textColor').value = t.textColor;
+    document.getElementById('strokeColor').value = t.strokeColor;
+    document.getElementById('shadowColor').value = t.shadowColor;
+    document.getElementById('fontSize').value = t.fontSize;
+    document.getElementById('strokeWidth').value = t.strokeWidth;
+    document.getElementById('textShadow').value = t.textShadow;
+    
+    document.getElementById('textColorHex').textContent = t.textColor;
+    document.getElementById('strokeColorHex').textContent = t.strokeColor;
+    document.getElementById('shadowColorHex').textContent = t.shadowColor;
+    document.getElementById('fontSizeDisplay').textContent = t.fontSize;
+    document.getElementById('strokeWidthDisplay').textContent = t.strokeWidth;
+    document.getElementById('shadowDisplay').textContent = t.textShadow;
+    
+    updatePreview();
+}
+
+// ── Subtitle Preview ──────────────────────────────────────────
+function updatePreview() {
+    const previewText = document.getElementById('previewText');
+    const previewContainer = document.getElementById('subtitlePreview');
+    const font = document.getElementById('subtitleFont').value;
+    const textColor = document.getElementById('textColor').value;
+    const strokeColor = document.getElementById('strokeColor').value;
+    const shadowColor = document.getElementById('shadowColor').value;
+    const fontSize = document.getElementById('fontSize').value;
+    const strokeWidth = document.getElementById('strokeWidth').value;
+    const textShadow = document.getElementById('textShadow').value;
+    const subtitlePosition = document.getElementById('subtitlePosition').value;
+    const maxWords = document.getElementById('maxWords').value;
+    const aspectRatio = document.getElementById('aspectRatio').value;
+    
+    // Update aspect ratio
+    previewContainer.setAttribute('data-aspect', aspectRatio);
+    
+    // Update text based on word count
+    const sampleTexts = {
+        1: 'VIRAL',
+        2: 'VIRAL MOMENT',
+        3: 'THIS IS VIRAL',
+        4: 'THIS IS SO VIRAL',
+        5: 'THIS IS SO VERY VIRAL'
+    };
+    previewText.textContent = sampleTexts[maxWords] || 'VIRAL MOMENT';
+    
+    // Map font names to web-safe alternatives
+    const fontMap = {
+        'Arial Bold': 'Arial, sans-serif',
+        'Impact': 'Impact, sans-serif',
+        'Helvetica Bold': 'Helvetica, Arial, sans-serif',
+        'Futura Bold': 'Futura, sans-serif',
+        'Montserrat Bold': 'Montserrat, sans-serif',
+        'Bebas Neue': 'Bebas Neue, sans-serif',
+        'Oswald Bold': 'Oswald, sans-serif',
+    };
+    
+    const fontFamily = fontMap[font] || 'Arial, sans-serif';
+    
+    // Scale font size based on aspect ratio
+    let scaleFactor = 0.17;
+    if (aspectRatio === '16:9') scaleFactor = 0.13;
+    if (aspectRatio === '1:1') scaleFactor = 0.15;
+    if (aspectRatio === '4:5') scaleFactor = 0.16;
+    
+    const scaledSize = Math.round(fontSize * scaleFactor);
+    const scaledStroke = Math.max(1, Math.round(strokeWidth * scaleFactor));
+    const scaledShadow = Math.round(textShadow * scaleFactor * 0.5);
+    
+    // Convert hex to rgba for shadow
+    const hexToRgba = (hex, alpha = 0.8) => {
+        const r = parseInt(hex.slice(1, 3), 16);
+        const g = parseInt(hex.slice(3, 5), 16);
+        const b = parseInt(hex.slice(5, 7), 16);
+        return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+    };
+    
+    // Update position (convert percentage to actual positioning)
+    const position = subtitlePosition / 100;
+    previewContainer.style.alignItems = position > 0.5 ? 'flex-end' : position < 0.3 ? 'flex-start' : 'center';
+    
+    previewText.style.fontFamily = fontFamily;
+    previewText.style.fontSize = scaledSize + 'px';
+    previewText.style.fontWeight = '900';
+    previewText.style.color = textColor;
+    previewText.style.webkitTextStroke = scaledStroke + 'px ' + strokeColor;
+    previewText.style.textStroke = scaledStroke + 'px ' + strokeColor;
+    previewText.style.paintOrder = 'stroke fill';
+    
+    // Shadow spreads from center with improved multi-layer effect
+    if (scaledShadow > 0) {
+        // Create multiple shadow layers for realistic spread
+        const shadowLayers = [];
+        
+        // 1. Strong center shadow (no offset)
+        shadowLayers.push(`0 0 ${scaledShadow * 0.3}px ${hexToRgba(shadowColor, 0.95)}`);
+        
+        // 2. Close spread
+        shadowLayers.push(`0 ${scaledShadow * 0.3}px ${scaledShadow * 0.8}px ${hexToRgba(shadowColor, 0.8)}`);
+        
+        // 3. Medium spread
+        shadowLayers.push(`0 ${scaledShadow * 0.6}px ${scaledShadow * 1.5}px ${hexToRgba(shadowColor, 0.6)}`);
+        
+        // 4. Wide spread
+        shadowLayers.push(`0 ${scaledShadow}px ${scaledShadow * 2.5}px ${hexToRgba(shadowColor, 0.4)}`);
+        
+        // 5. Extra wide for large shadows
+        if (scaledShadow > 10) {
+            shadowLayers.push(`0 ${scaledShadow * 1.5}px ${scaledShadow * 3.5}px ${hexToRgba(shadowColor, 0.25)}`);
+        }
+        
+        previewText.style.textShadow = shadowLayers.join(', ');
+    } else {
+        previewText.style.textShadow = 'none';
+    }
 }
 
 // ── Number Input ──────────────────────────────────────────────
@@ -107,10 +454,21 @@ async function handleSubmit() {
         min_score:           parseFloat(document.getElementById('minScore').value),
         subtitle_style:      document.getElementById('subtitleStyle').value,
         output_format:       document.getElementById('outputFormat').value,
+        aspect_ratio:        document.getElementById('aspectRatio').value,
         add_subtitles:       document.getElementById('addSubtitles').checked,
         ai_provider:         document.getElementById('aiProvider').value,
         language:            document.getElementById('language').value,
         parallel_processing: document.getElementById('parallelProcessing').checked,
+        // Custom subtitle settings
+        subtitle_font:       document.getElementById('subtitleFont').value,
+        text_color:          document.getElementById('textColor').value,
+        stroke_color:        document.getElementById('strokeColor').value,
+        shadow_color:        document.getElementById('shadowColor').value,
+        font_size:           parseInt(document.getElementById('fontSize').value),
+        stroke_width:        parseInt(document.getElementById('strokeWidth').value),
+        text_shadow:         parseInt(document.getElementById('textShadow').value),
+        max_words:           parseInt(document.getElementById('maxWords').value),
+        subtitle_position:   parseFloat(document.getElementById('subtitlePosition').value) / 100,
     };
 
     try {
@@ -126,6 +484,7 @@ async function handleSubmit() {
         if (!res.ok) throw new Error(data.error);
 
         currentJobId = data.job_id;
+        saveState(); // Save state after job starts
         startPolling();
     } catch (err) {
         setProcessing(false);
@@ -151,11 +510,13 @@ async function poll() {
 
         // Show streaming clips as they arrive
         if (data.ready_clips && data.ready_clips.length > 0) {
+            console.log('📦 Ready clips received:', data.ready_clips.length, data.ready_clips);
             renderLiveClips(data.ready_clips);
         }
 
         // Show all analyzed moments
         if (data.all_moments && data.all_moments.length > 0) {
+            console.log('📊 All moments received:', data.all_moments.length);
             renderAllMoments(data.all_moments);
         }
 
@@ -164,11 +525,16 @@ async function poll() {
             setProcessing(false);
             hideProgressPanel();
             showResults(data.result, data.ready_clips, data.video_file);
+            localStorage.removeItem('viralClipsState'); // Clear state on completion
         } else if (data.status === 'error') {
             stopPolling();
             setProcessing(false);
             hideProgressPanel();
             showStatus('Processing failed: ' + data.error, 'error');
+            localStorage.removeItem('viralClipsState'); // Clear state on error
+        } else {
+            // Save state while processing
+            saveState();
         }
     } catch (_) {}
 }
@@ -254,8 +620,11 @@ function stopTimer() {
 
 // ── Live Clips (streaming during processing) ──────────────────
 function renderLiveClips(clips) {
+    console.log('🎬 renderLiveClips called with', clips.length, 'clips');
+    
     let section = document.getElementById('liveClipsSection');
     if (!section) {
+        console.log('📝 Creating liveClipsSection...');
         section = document.createElement('div');
         section.id = 'liveClipsSection';
         section.className = 'live-section';
@@ -269,8 +638,10 @@ function renderLiveClips(clips) {
         // Insert after progress card
         const progressCard = document.querySelector('.progress-card');
         if (progressCard) {
+            console.log('✅ Inserting after progress card');
             progressCard.parentNode.insertBefore(section, progressCard.nextSibling);
         } else {
+            console.log('⚠️ Progress card not found, appending to progressPanel');
             document.getElementById('progressPanel').appendChild(section);
         }
     }
@@ -279,10 +650,13 @@ function renderLiveClips(clips) {
     const existing  = container.querySelectorAll('.clip-card').length;
     const newClipsCount = clips.length - existing;
     
+    console.log('📊 Existing clips:', existing, 'New clips to add:', newClipsCount);
+    
     document.getElementById('liveClipCount').textContent = clips.length;
 
     // Add new clips with animation
     clips.slice(existing).forEach((clip, idx) => {
+        console.log('➕ Adding clip:', clip.filename);
         const card = buildClipCard(clip, true); // true = auto-open player
         card.style.animationDelay = (idx * 0.1) + 's';
         card.classList.add('slide-in');
@@ -290,6 +664,7 @@ function renderLiveClips(clips) {
         
         // Auto-play the latest clip
         if (idx === newClipsCount - 1) {
+            console.log('▶️ Auto-playing latest clip:', clip.filename);
             setTimeout(() => {
                 card.scrollIntoView({ behavior: 'smooth', block: 'center' });
                 // Auto-open and play the latest clip
@@ -522,6 +897,9 @@ function resetForm() {
     currentJobId = null;
     uploadedPath = '';
     stopPolling();
+    
+    // Clear localStorage
+    localStorage.removeItem('viralClipsState');
 
     document.getElementById('resultsPanel').classList.add('d-none');
     document.getElementById('progressPanel').classList.add('d-none');
@@ -540,6 +918,7 @@ function cancelProcessing() {
     document.getElementById('infoPanel').classList.remove('d-none');
     showStatus('Processing cancelled.', 'error');
     currentJobId = null;
+    localStorage.removeItem('viralClipsState');
 }
 
 // ── System Check ──────────────────────────────────────────────

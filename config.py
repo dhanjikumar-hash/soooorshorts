@@ -61,11 +61,23 @@ VERTICAL_SUBTITLE_STYLE = {
     "method": "caption"
 }
 
+# Available fonts for subtitle customization
+AVAILABLE_FONTS = {
+    "Arial Bold": "Bold and clean - Universal",
+    "Impact": "Heavy and bold - Maximum impact",
+    "Helvetica Bold": "Modern and sleek - Professional",
+    "Futura Bold": "Geometric and stylish - Trendy",
+    "Montserrat Bold": "Contemporary and readable - Popular",
+    "Bebas Neue": "Tall and condensed - Attention-grabbing",
+    "Oswald Bold": "Strong and modern - Viral style",
+}
+
 # Subtitle style templates
 SUBTITLE_TEMPLATES = {
     "Classic": {
         "description": "White text with black outline - High Quality",
         "horizontal": {
+            "font_name": "Arial Bold",
             "fontsize": 85,
             "color": (255, 255, 255),
             "stroke_color": (0, 0, 0),
@@ -74,6 +86,7 @@ SUBTITLE_TEMPLATES = {
             "max_words": 2
         },
         "vertical": {
+            "font_name": "Arial Bold",
             "fontsize": 120,
             "color": (255, 255, 255),
             "stroke_color": (0, 0, 0),
@@ -85,6 +98,7 @@ SUBTITLE_TEMPLATES = {
     "Bold Yellow": {
         "description": "Yellow text with thick black outline - Viral Style",
         "horizontal": {
+            "font_name": "Impact",
             "fontsize": 90,
             "color": (255, 255, 0),
             "stroke_color": (0, 0, 0),
@@ -93,6 +107,7 @@ SUBTITLE_TEMPLATES = {
             "max_words": 2
         },
         "vertical": {
+            "font_name": "Impact",
             "fontsize": 130,
             "color": (255, 255, 0),
             "stroke_color": (0, 0, 0),
@@ -104,6 +119,7 @@ SUBTITLE_TEMPLATES = {
     "Submagic Yellow": {
         "description": "Bold yellow captions with smart emojis - Premium Quality",
         "horizontal": {
+            "font_name": "Montserrat Bold",
             "fontsize": 95,
             "color": (255, 255, 0),
             "stroke_color": (0, 0, 0),
@@ -114,6 +130,7 @@ SUBTITLE_TEMPLATES = {
             "emoji_density": 0.35
         },
         "vertical": {
+            "font_name": "Montserrat Bold",
             "fontsize": 135,
             "color": (255, 255, 0),
             "stroke_color": (0, 0, 0),
@@ -127,6 +144,7 @@ SUBTITLE_TEMPLATES = {
     "Minimal": {
         "description": "Clean white text with subtle outline",
         "horizontal": {
+            "font_name": "Helvetica Bold",
             "fontsize": 70,
             "color": (255, 255, 255),
             "stroke_color": (0, 0, 0),
@@ -135,6 +153,7 @@ SUBTITLE_TEMPLATES = {
             "max_words": 3
         },
         "vertical": {
+            "font_name": "Helvetica Bold",
             "fontsize": 90,
             "color": (255, 255, 255),
             "stroke_color": (0, 0, 0),
@@ -146,6 +165,7 @@ SUBTITLE_TEMPLATES = {
     "TikTok Style": {
         "description": "Large white text with colored shadow - Trending",
         "horizontal": {
+            "font_name": "Bebas Neue",
             "fontsize": 95,
             "color": (255, 255, 255),
             "stroke_color": (255, 0, 100),
@@ -154,6 +174,7 @@ SUBTITLE_TEMPLATES = {
             "max_words": 2
         },
         "vertical": {
+            "font_name": "Bebas Neue",
             "fontsize": 130,
             "color": (255, 255, 255),
             "stroke_color": (255, 0, 100),
@@ -165,6 +186,7 @@ SUBTITLE_TEMPLATES = {
     "Neon": {
         "description": "Cyan text with purple glow - Eye-catching",
         "horizontal": {
+            "font_name": "Futura Bold",
             "fontsize": 90,
             "color": (0, 255, 255),
             "stroke_color": (128, 0, 255),
@@ -173,6 +195,7 @@ SUBTITLE_TEMPLATES = {
             "max_words": 2
         },
         "vertical": {
+            "font_name": "Futura Bold",
             "fontsize": 115,
             "color": (0, 255, 255),
             "stroke_color": (128, 0, 255),
@@ -184,6 +207,7 @@ SUBTITLE_TEMPLATES = {
     "Ultra Bold": {
         "description": "Extra thick white text - Maximum Impact",
         "horizontal": {
+            "font_name": "Oswald Bold",
             "fontsize": 105,
             "color": (255, 255, 255),
             "stroke_color": (0, 0, 0),
@@ -192,6 +216,7 @@ SUBTITLE_TEMPLATES = {
             "max_words": 2
         },
         "vertical": {
+            "font_name": "Oswald Bold",
             "fontsize": 150,
             "color": (255, 255, 255),
             "stroke_color": (0, 0, 0),
@@ -203,6 +228,7 @@ SUBTITLE_TEMPLATES = {
     "Viral Bold": {
         "description": "Massive white text - Extreme Attention",
         "horizontal": {
+            "font_name": "Impact",
             "fontsize": 115,
             "color": (255, 255, 255),
             "stroke_color": (0, 0, 0),
@@ -211,6 +237,7 @@ SUBTITLE_TEMPLATES = {
             "max_words": 1
         },
         "vertical": {
+            "font_name": "Impact",
             "fontsize": 170,
             "color": (255, 255, 255),
             "stroke_color": (0, 0, 0),

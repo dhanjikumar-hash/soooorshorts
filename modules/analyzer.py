@@ -187,7 +187,7 @@ class ViralMomentAnalyzer:
         except Exception as e:
             print(f"Warning: Failed to save cache: {e}")
 
-    def analyze_transcript(self, transcript: Dict, chunk_duration: int = 30, strategy: str = None, on_moment_found=None) -> List[Dict]:
+    def analyze_transcript(self, transcript: Dict, chunk_duration: int = 30, strategy: str = None, on_moment_found=None, should_stop=None) -> List[Dict]:
         strategy = strategy or CHUNK_STRATEGY
         threshold = max(MIN_VIRAL_SCORE - 1.0, 4.0)
 
@@ -245,6 +245,11 @@ class ViralMomentAnalyzer:
         target_hits = max(3, ANALYSIS_TARGET_MOMENTS)
 
         while cursor < len(ranked_chunks):
+            # Check if we should stop early (user got enough clips)
+            if should_stop and callable(should_stop) and should_stop():
+                print(f"🛑 Stopping analysis early - requested number of clips completed!")
+                break
+            
             batch_size = first_batch_size if cursor == 0 else next_batch_size
             batch = ranked_chunks[cursor:cursor + batch_size]
             if not batch:
@@ -259,6 +264,14 @@ class ViralMomentAnalyzer:
             with ThreadPoolExecutor(max_workers=max_workers) as executor:
                 futures = [executor.submit(_analyze_one, chunk) for chunk in batch]
                 for future in as_completed(futures):
+                    # Check stop condition before processing each result
+                    if should_stop and callable(should_stop) and should_stop():
+                        print(f"🛑 Stopping analysis early - requested number of clips completed!")
+                        # Cancel remaining futures
+                        for f in futures:
+                            f.cancel()
+                        break
+                    
                     try:
                         chunk, score, reason = future.result()
                     except Exception as e:
@@ -289,6 +302,19 @@ class ViralMomentAnalyzer:
                                 on_moment_found(viral_moment)
                             except Exception as cb_err:
                                 print(f"[streaming] on_moment_found callback error: {cb_err}")
+                        
+                        # Check if we should stop after processing this moment
+                        if should_stop and callable(should_stop) and should_stop():
+                            print(f"🛑 Stopping analysis early - requested number of clips completed!")
+                            # Cancel remaining futures
+                            for f in futures:
+                                f.cancel()
+                            break
+                
+                # Check again after processing batch
+                if should_stop and callable(should_stop) and should_stop():
+                    print(f"🛑 Stopping analysis early - requested number of clips completed!")
+                    break
 
             cursor += len(batch)
 

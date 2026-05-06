@@ -159,8 +159,22 @@ def process_video_background(job_id, data):
         min_score = float(data.get('min_score', MIN_VIRAL_SCORE))
         subtitle_style = data.get('subtitle_style', 'Classic')
         output_format = data.get('output_format', 'vertical')
+        aspect_ratio = data.get('aspect_ratio', '9:16')
         add_subtitles = data.get('add_subtitles', True)
         ai_provider = data.get('ai_provider', AI_PROVIDER)
+        
+        # Custom subtitle settings
+        custom_subtitle = {
+            'font_name': data.get('subtitle_font', 'Arial Bold'),
+            'text_color': data.get('text_color', '#ffffff'),
+            'stroke_color': data.get('stroke_color', '#000000'),
+            'shadow_color': data.get('shadow_color', '#000000'),
+            'font_size': int(data.get('font_size', 120)),
+            'stroke_width': int(data.get('stroke_width', 8)),
+            'text_shadow': int(data.get('text_shadow', 8)),
+            'max_words': int(data.get('max_words', 2)),
+            'subtitle_position': float(data.get('subtitle_position', 0.7)),
+        }
         
         update_status(job_id, "downloading", 10, "Downloading video...")
         
@@ -201,13 +215,19 @@ def process_video_background(job_id, data):
         final_clips = []
         validated_moments = []
         clip_counter = 0
+        stop_analysis = False  # Flag to stop analysis early
+        
+        def should_stop():
+            """Check if we should stop analysis"""
+            return stop_analysis
         
         def on_moment_found(moment):
             """Called when a viral moment is found - process it immediately"""
-            nonlocal clip_counter
+            nonlocal clip_counter, stop_analysis
             
             # Check if we already have enough clips
             if clip_counter >= num_clips:
+                stop_analysis = True  # Signal to stop analysis
                 return
             
             # Check minimum score
@@ -226,6 +246,7 @@ def process_video_background(job_id, data):
                 validated = processor.validate_timestamps(video_path, refined)
                 
                 if not validated:
+                    clip_counter -= 1  # Decrement if validation failed
                     return
                 
                 m = validated[0]
@@ -241,7 +262,8 @@ def process_video_background(job_id, data):
                     m['start'], 
                     m['end'],
                     output_name,
-                    vertical_format=(output_format == 'vertical')
+                    vertical_format=(output_format == 'vertical'),
+                    aspect_ratio=aspect_ratio
                 )
                 
                 # Save metadata
@@ -272,7 +294,8 @@ def process_video_background(job_id, data):
                         vertical_format=(output_format == 'vertical'),
                         clip_start_time=m['start'],
                         style_template=subtitle_style,
-                        language=transcript.get('language', 'en')
+                        language=transcript.get('language', 'en'),
+                        custom_settings=custom_subtitle
                     )
                     final_clips.append(final_path)
                 else:
@@ -287,16 +310,25 @@ def process_video_background(job_id, data):
                 })
                 
                 update_status(job_id, "processing", 50 + (clip_counter * 5), 
-                            f"✨ Clip #{clip_counter} complete! Moving to next...")
+                            f"✨ Clip #{clip_counter} complete! " + 
+                            (f"({num_clips - clip_counter} more to go...)" if clip_counter < num_clips else "All clips done!"))
+                
+                # Check if we have enough clips and stop analysis
+                if clip_counter >= num_clips:
+                    stop_analysis = True
+                    update_status(job_id, "processing", 95, 
+                                f"✅ All {num_clips} clips completed! Finishing up...")
                 
             except Exception as e:
+                clip_counter -= 1  # Decrement on error
                 update_status(job_id, "processing", 50 + (clip_counter * 5), 
-                            f"⚠️ Error processing clip #{clip_counter}: {e}")
+                            f"⚠️ Error processing clip #{clip_counter + 1}: {e}")
         
-        # Run analysis with sequential processing callback
+        # Run analysis with sequential processing callback and stop condition
         viral_moments = analyzer.analyze_transcript(
             transcript,
-            on_moment_found=on_moment_found
+            on_moment_found=on_moment_found,
+            should_stop=should_stop
         )
         
         # Push all moments to UI

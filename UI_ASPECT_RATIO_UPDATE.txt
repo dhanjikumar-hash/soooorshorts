@@ -1,0 +1,70 @@
+✅ UI SIMPLIFIED - ASPECT RATIO SELECTOR
+=========================================
+
+## CHANGES MADE:
+
+### 1. Removed Duplicate Controls
+- ❌ Removed old "Output Format" toggle buttons (Vertical/Horizontal)
+- ✅ Kept single "Aspect Ratio" dropdown with all options
+
+### 2. Enhanced Aspect Ratio Selector
+**Location:** Settings section
+**Label:** "📐 Aspect Ratio / Format"
+
+**Options:**
+1. 📱 9:16 - Vertical (TikTok, Reels, Shorts)
+2. ⬜ 1:1 - Square (Instagram Post)
+3. 📐 4:5 - Portrait (Instagram Feed)
+4. 🖥️ 16:9 - Horizontal (YouTube)
+
+### 3. Auto Format Detection
+- Selecting 16:9 → Sets format to "horizontal"
+- Selecting 9:16, 1:1, 4:5 → Sets format to "vertical"
+- Automatic - no manual toggle needed
+
+## HOW TO USE:
+
+1. **Open UI** → http://localhost:5001
+2. **Find "Aspect Ratio / Format"** dropdown
+3. **Select your desired format:**
+   - TikTok/Reels/Shorts → 9:16
+   - Instagram Square → 1:1
+   - Instagram Feed → 4:5
+   - YouTube → 16:9
+4. **Process video** - clips will be in selected format
+
+## FEATURES:
+
+✅ Single dropdown (no confusion)
+✅ Clear icons and descriptions
+✅ All major social media formats
+✅ Auto format detection
+✅ Saved in preferences
+✅ Works with face detection
+
+## TESTING:
+
+After server restart:
+1. Hard refresh browser (Cmd+Shift+R or Ctrl+Shift+R)
+2. Check dropdown is visible
+3. Select different aspect ratios
+4. Process a video
+5. Verify clip has correct dimensions:
+   - 9:16 → 1080x1920
+   - 1:1 → 1080x1080
+   - 4:5 → 1080x1350
+   - 16:9 → 1920x1080
+
+## FILES MODIFIED:
+
+1. templates/index.html
+   - Removed format toggle buttons
+   - Enhanced aspect ratio dropdown
+   - Added icons and better labels
+
+2. static/js/app.js
+   - Added updateFormatFromAspect() function
+   - Auto-detect format from aspect ratio
+   - Updated setFormat() for safety
+
+STATUS: ✅ READY TO TEST

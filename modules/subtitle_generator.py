@@ -40,7 +40,7 @@ class SubtitleGenerator:
                      start_time: float, end_time: float,
                      output_name: Optional[str] = None, vertical_format: bool = True,
                      clip_start_time: Optional[float] = None, style_template: str = "Classic",
-                     language: str = "en") -> str:
+                     language: str = "en", custom_settings: Optional[Dict] = None) -> str:
         """Subtitle generation using Pillow overlay (no libass required)"""
         import subprocess
         from PIL import Image, ImageDraw, ImageFont
@@ -88,6 +88,33 @@ class SubtitleGenerator:
                     'stroke_color': (0,0,0), 'stroke_width': 5,
                     'position': 0.7, 'max_words': 2
                 }
+            
+            # Override with custom settings if provided
+            if custom_settings:
+                if 'font_name' in custom_settings:
+                    style_settings['font_name'] = custom_settings['font_name']
+                if 'font_size' in custom_settings:
+                    style_settings['fontsize'] = custom_settings['font_size']
+                if 'text_color' in custom_settings:
+                    # Convert hex to RGB
+                    hex_color = custom_settings['text_color'].lstrip('#')
+                    style_settings['color'] = tuple(int(hex_color[i:i+2], 16) for i in (0, 2, 4))
+                if 'stroke_color' in custom_settings:
+                    # Convert hex to RGB
+                    hex_color = custom_settings['stroke_color'].lstrip('#')
+                    style_settings['stroke_color'] = tuple(int(hex_color[i:i+2], 16) for i in (0, 2, 4))
+                if 'shadow_color' in custom_settings:
+                    # Convert hex to RGB
+                    hex_color = custom_settings['shadow_color'].lstrip('#')
+                    style_settings['shadow_color'] = tuple(int(hex_color[i:i+2], 16) for i in (0, 2, 4))
+                if 'stroke_width' in custom_settings:
+                    style_settings['stroke_width'] = custom_settings['stroke_width']
+                if 'text_shadow' in custom_settings:
+                    style_settings['text_shadow'] = custom_settings['text_shadow']
+                if 'max_words' in custom_settings:
+                    style_settings['max_words'] = custom_settings['max_words']
+                if 'subtitle_position' in custom_settings:
+                    style_settings['position'] = custom_settings['subtitle_position']
 
             video_offset = clip_start_time if clip_start_time is not None else start_time
 
@@ -149,23 +176,66 @@ class SubtitleGenerator:
         stroke_color = style_settings.get('stroke_color', (0, 0, 0))
         stroke_width = max(1, int(style_settings.get('stroke_width', 5) * height / 1920))
         y_pos        = float(style_settings.get('position', 0.7))
+        
+        # Shadow settings (new)
+        shadow_color = style_settings.get('shadow_color', (0, 0, 0))
+        shadow_spread = int(style_settings.get('text_shadow', 8) * height / 1920)
 
-        # Try to load a high-quality bold font
+        # Try to load a high-quality bold font with anti-aliasing support
         font = None
-        font_paths = [
-            # macOS fonts
+        font_name = style_settings.get('font_name', 'Arial Bold')
+        
+        # Extended font library with multiple styles
+        font_library = {
+            'Arial Bold': [
+                '/System/Library/Fonts/Supplemental/Arial Bold.ttf',
+                '/Library/Fonts/Arial Bold.ttf',
+                'C:\\Windows\\Fonts\\arialbd.ttf',
+            ],
+            'Arial': [
+                '/System/Library/Fonts/Supplemental/Arial.ttf',
+                '/Library/Fonts/Arial.ttf',
+                'C:\\Windows\\Fonts\\arial.ttf',
+            ],
+            'Impact': [
+                '/System/Library/Fonts/Supplemental/Impact.ttf',
+                '/Library/Fonts/Impact.ttf',
+                'C:\\Windows\\Fonts\\impact.ttf',
+            ],
+            'Helvetica Bold': [
+                '/System/Library/Fonts/Helvetica.ttc',
+                '/System/Library/Fonts/HelveticaNeue.ttc',
+            ],
+            'Futura Bold': [
+                '/System/Library/Fonts/Supplemental/Futura.ttc',
+                '/Library/Fonts/Futura.ttc',
+            ],
+            'Montserrat Bold': [
+                '/Library/Fonts/Montserrat-Bold.ttf',
+                '/usr/share/fonts/truetype/montserrat/Montserrat-Bold.ttf',
+            ],
+            'Bebas Neue': [
+                '/Library/Fonts/BebasNeue-Regular.ttf',
+                '/usr/share/fonts/truetype/bebas-neue/BebasNeue-Regular.ttf',
+            ],
+            'Oswald Bold': [
+                '/Library/Fonts/Oswald-Bold.ttf',
+                '/usr/share/fonts/truetype/oswald/Oswald-Bold.ttf',
+            ],
+        }
+        
+        # Try to load the requested font
+        font_paths = font_library.get(font_name, [])
+        
+        # Add fallback fonts
+        font_paths.extend([
             '/System/Library/Fonts/Supplemental/Arial Bold.ttf',
             '/System/Library/Fonts/Supplemental/Arial.ttf',
-            '/Library/Fonts/Arial Bold.ttf',
-            '/Library/Fonts/Arial.ttf',
-            # Common system fonts
-            '/System/Library/Fonts/Helvetica.ttc',
             '/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf',
             '/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf',
-            # Windows fonts (if available)
             'C:\\Windows\\Fonts\\arialbd.ttf',
             'C:\\Windows\\Fonts\\arial.ttf',
-        ]
+        ])
         
         for font_path in font_paths:
             try:
@@ -198,8 +268,10 @@ class SubtitleGenerator:
                 text = frame_text.get(frame_idx)
                 
                 if text:
-                    # Create a high-quality drawing context
-                    draw = ImageDraw.Draw(img)
+                    # Create a high-quality drawing context with anti-aliasing
+                    # Use RGBA for better quality, then convert to RGB
+                    temp_img = Image.new('RGBA', (width, height), (0, 0, 0, 0))
+                    draw = ImageDraw.Draw(temp_img)
                     
                     # Measure text with better accuracy
                     try:
@@ -213,21 +285,89 @@ class SubtitleGenerator:
                     x = (width - tw) // 2
                     y = int(height * y_pos) - th // 2
 
-                    # Draw stroke with better quality (multiple passes for smoother edges)
+                    # SHADOW LAYER (drawn first, behind everything)
+                    if shadow_spread > 0:
+                        shadow_layer = Image.new('RGBA', (width, height), (0, 0, 0, 0))
+                        shadow_draw = ImageDraw.Draw(shadow_layer)
+                        
+                        # First: Draw strong center shadow for solid base
+                        center_alpha = min(255, int(240 * (shadow_spread / 60)))  # Scale with spread
+                        shadow_rgba_center = shadow_color + (center_alpha,)
+                        shadow_draw.text(
+                            (x, y),
+                            text,
+                            font=font,
+                            fill=shadow_rgba_center
+                        )
+                        
+                        # Then: Multi-layer shadow spreading outward from center
+                        num_layers = max(4, int(shadow_spread / 2))
+                        for layer in range(num_layers):
+                            spread = int((layer + 1) * (shadow_spread / num_layers))
+                            # Stronger alpha for bigger shadows
+                            alpha = int(220 * (1 - (layer / num_layers)))
+                            alpha = max(0, min(255, alpha))
+                            shadow_rgba = shadow_color + (alpha,)
+                            
+                            # More directions for smoother spread on large shadows
+                            num_directions = 16 if shadow_spread > 30 else 12
+                            for angle in range(0, 360, 360 // num_directions):
+                                import math
+                                offset_x = int(spread * 0.7 * math.cos(math.radians(angle)))
+                                offset_y = int(spread * math.sin(math.radians(angle)))
+                                shadow_draw.text(
+                                    (x + offset_x, y + offset_y),
+                                    text,
+                                    font=font,
+                                    fill=shadow_rgba
+                                )
+                        
+                        # Composite shadow layer
+                        temp_img = Image.alpha_composite(temp_img, shadow_layer)
+
+                    # IMPROVED STROKE RENDERING for smooth edges
                     if stroke_width > 0:
-                        # Use more passes for thicker strokes
-                        passes = max(stroke_width, 3)
-                        for offset in range(-passes, passes + 1):
-                            for offset_y in range(-passes, passes + 1):
-                                if offset != 0 or offset_y != 0:
-                                    # Calculate distance for smooth falloff
-                                    distance = (offset**2 + offset_y**2) ** 0.5
-                                    if distance <= stroke_width:
-                                        draw.text((x + offset, y + offset_y), text, 
-                                                font=font, fill=stroke_color)
+                        # Multi-pass stroke with alpha blending for smooth edges
+                        # Create a separate layer for stroke
+                        stroke_layer = Image.new('RGBA', (width, height), (0, 0, 0, 0))
+                        stroke_draw = ImageDraw.Draw(stroke_layer)
+                        
+                        # Calculate stroke passes based on width
+                        stroke_passes = int(stroke_width * 1.5)
+                        
+                        # Draw stroke with gradual falloff for smooth edges
+                        for offset_x in range(-stroke_passes, stroke_passes + 1):
+                            for offset_y in range(-stroke_passes, stroke_passes + 1):
+                                if offset_x == 0 and offset_y == 0:
+                                    continue
+                                
+                                # Calculate distance from center
+                                distance = (offset_x**2 + offset_y**2) ** 0.5
+                                
+                                if distance <= stroke_width:
+                                    # Calculate alpha based on distance for smooth falloff
+                                    alpha = int(255 * (1 - (distance / (stroke_width + 1))))
+                                    alpha = max(0, min(255, alpha))
+                                    
+                                    # Draw stroke with alpha
+                                    stroke_rgba = stroke_color + (alpha,)
+                                    stroke_draw.text(
+                                        (x + offset_x, y + offset_y), 
+                                        text, 
+                                        font=font, 
+                                        fill=stroke_rgba
+                                    )
+                        
+                        # Composite stroke layer onto main image
+                        temp_img = Image.alpha_composite(temp_img, stroke_layer)
                     
-                    # Draw main text on top
-                    draw.text((x, y), text, font=font, fill=text_color)
+                    # Draw main text on top with full opacity
+                    draw = ImageDraw.Draw(temp_img)
+                    text_rgba = text_color + (255,)
+                    draw.text((x, y), text, font=font, fill=text_rgba)
+                    
+                    # Convert RGBA to RGB with black background (for colorkey)
+                    img.paste(temp_img, (0, 0), temp_img)
 
                 # Save as PNG
                 frame_path = os.path.join(tmp_dir, f'frame_{frame_idx:06d}.png')

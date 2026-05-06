@@ -182,42 +182,89 @@ class VideoProcessor:
             return None
 
     def _compute_crop(self, width: int, height: int,
-                      face_center: Optional[Tuple[float, float]]) -> Tuple[int, int, int, int]:
+                      face_center: Optional[Tuple[float, float]],
+                      aspect_ratio: str = "9:16") -> Tuple[int, int, int, int]:
         """
-        Compute (new_width, new_height, x_offset, y_offset) for a 9:16 crop.
+        Compute (new_width, new_height, x_offset, y_offset) for specified aspect ratio crop.
         Uses face_center when available, otherwise centers the crop.
+        
+        Supported aspect ratios:
+        - "9:16" (vertical - TikTok, Reels, Shorts)
+        - "1:1" (square - Instagram)
+        - "4:5" (portrait - Instagram Feed)
+        - "16:9" (horizontal - YouTube)
         """
-        target_aspect = 9 / 16
+        # Parse aspect ratio
+        aspect_map = {
+            "9:16": 9 / 16,
+            "1:1": 1.0,
+            "4:5": 4 / 5,
+            "16:9": 16 / 9,
+        }
+        target_aspect = aspect_map.get(aspect_ratio, 9 / 16)
         current_aspect = width / height
 
         if current_aspect > target_aspect:
             # Landscape → crop width
             new_width  = int(height * target_aspect)
             new_height = height
+            
             if face_center:
+                # Center horizontally on face
                 cx_px = int(face_center[0] * width)
                 x_offset = cx_px - new_width // 2
                 # Clamp so crop stays inside frame
                 x_offset = max(0, min(x_offset, width - new_width))
             else:
+                # Center crop
                 x_offset = (width - new_width) // 2
+            
             y_offset = 0
         else:
             # Portrait / square → crop height
             new_width  = width
             new_height = int(width / target_aspect)
             x_offset   = 0
+            
             if face_center:
+                # IMPROVED: Center vertically on face with bias towards upper body
+                # Face should be in upper-middle portion (around 35-40% from top)
                 cy_px = int(face_center[1] * height)
-                y_offset = cy_px - new_height // 2
+                
+                # Target: face at 35% from top of cropped frame
+                target_face_position = 0.35
+                y_offset = cy_px - int(new_height * target_face_position)
+                
+                # Clamp to keep crop inside frame
                 y_offset = max(0, min(y_offset, height - new_height))
+                
+                # Additional check: if face is too close to top, adjust
+                if cy_px < new_height * 0.2:
+                    # Face is very high, start from top
+                    y_offset = 0
+                elif cy_px > height - new_height * 0.3:
+                    # Face is very low, align to bottom
+                    y_offset = height - new_height
             else:
+                # Center crop
                 y_offset = (height - new_height) // 2
 
         return new_width, new_height, x_offset, y_offset
         
     def extract_clip(self, video_path: str, start_time: float, end_time: float, 
-                    output_name: Optional[str] = None, vertical_format: bool = True) -> str:
+                    output_name: Optional[str] = None, vertical_format: bool = True,
+                    aspect_ratio: str = "9:16") -> str:
+        """
+        Extract a clip from video with optional smart cropping.
+        
+        Args:
+            video_path: Path to source video
+            start_time: Start time in seconds
+            end_time: End time in seconds
+            output_name: Optional output filename (without extension)
+            vertical_format: If True, apply cropping based on aspect_ratio
+            aspect_ratio: Target aspect ratio ("9:16", "1:1", "4:5", "16:9")
+        """
         video_path = Path(video_path)
         if not video_path.exists():
             raise FileNotFoundError(f"Video file not found: {video_path}")
@@ -242,18 +289,27 @@ class VideoProcessor:
                 # --- Face detection for smart crop ---
                 face_center = self.detect_face_center(str(video_path), start_time, duration)
                 new_width, new_height, x_offset, y_offset = self._compute_crop(
-                    width, height, face_center
+                    width, height, face_center, aspect_ratio
                 )
 
                 if face_center:
-                    print(f"   ✅ Smart face-crop: offset=({x_offset},{y_offset}) size={new_width}x{new_height}")
+                    print(f"   ✅ Smart face-crop ({aspect_ratio}): offset=({x_offset},{y_offset}) size={new_width}x{new_height}")
                 else:
-                    print(f"   ℹ️  Center crop (no face): offset=({x_offset},{y_offset})")
+                    print(f"   ℹ️  Center crop ({aspect_ratio}, no face): offset=({x_offset},{y_offset})")
 
                 video = input_stream.video
                 audio = input_stream.audio
                 video = ffmpeg.filter(video, 'crop', new_width, new_height, x_offset, y_offset)
-                video = ffmpeg.filter(video, 'scale', 1080, 1920)
+                
+                # Scale to standard sizes based on aspect ratio
+                scale_map = {
+                    "9:16": (1080, 1920),  # Vertical
+                    "1:1": (1080, 1080),   # Square
+                    "4:5": (1080, 1350),   # Portrait
+                    "16:9": (1920, 1080),  # Horizontal
+                }
+                scale_w, scale_h = scale_map.get(aspect_ratio, (1080, 1920))
+                video = ffmpeg.filter(video, 'scale', scale_w, scale_h)
 
                 stream = ffmpeg.output(
                     video, audio,
