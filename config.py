@@ -18,19 +18,20 @@ TRANSCRIPTS_DIR = BASE_DIR / "transcripts"
 for dir_path in [DOWNLOADS_DIR, OUTPUTS_DIR, TRANSCRIPTS_DIR]:
     dir_path.mkdir(exist_ok=True)
 
-VIDEO_QUALITY = "720p"
-WHISPER_MODEL = "base"
-WHISPER_BACKEND = "faster-whisper"  # Options: "faster-whisper", "openai-whisper"
-WHISPER_DEVICE = "cpu"  # Set to "cuda" on GPU VPS instances
-WHISPER_COMPUTE_TYPE = "int8"  # Good CPU default for faster-whisper
+VIDEO_QUALITY = os.getenv("VIDEO_QUALITY", "720p")
+WHISPER_MODEL = os.getenv("WHISPER_MODEL", "small")
+WHISPER_BACKEND = os.getenv("WHISPER_BACKEND", "faster-whisper")  # Options: "faster-whisper", "openai-whisper"
+WHISPER_DEVICE = os.getenv("WHISPER_DEVICE", "cpu")  # Set to "cuda" on GPU VPS instances
+WHISPER_COMPUTE_TYPE = os.getenv("WHISPER_COMPUTE_TYPE", "int8")  # Good CPU default for faster-whisper
 WHISPER_VAD_FILTER = False  # Keep timestamps stable for clipping by default
 
 # AI Provider Settings
-AI_PROVIDER = "openai"  # Options: "ollama", "openai", "anthropic"
-LLM_MODEL = "llama3.2:latest"  # For Ollama
-OPENAI_MODEL = "gpt-5-mini-2025-08-07"  # For OpenAI
-ANTHROPIC_MODEL = "claude-3-opus-20240229"  # For Anthropic
-AI_TEMPERATURE = 0.0  # Set to 0 for deterministic outputs
+AI_PROVIDER = os.getenv("AI_PROVIDER", "ollama")  # Options: "ollama", "openai", "anthropic"
+LLM_MODEL = os.getenv("OLLAMA_MODEL", "llama3.2:3b")  # For Ollama
+OPENAI_MODEL = os.getenv("OPENAI_MODEL", "gpt-4o-mini")  # For OpenAI
+ANTHROPIC_MODEL = os.getenv("ANTHROPIC_MODEL", "claude-3-haiku-20240307")  # For Anthropic
+AI_TEMPERATURE = float(os.getenv("AI_TEMPERATURE", "0.0"))  # Set to 0 for deterministic outputs
+OLLAMA_HOST = os.getenv("OLLAMA_HOST", "http://localhost:11434")
 
 # API Keys (set via environment variables)
 OPENAI_API_KEY = os.getenv("OPENAI_API_KEY")
@@ -244,8 +245,8 @@ WHISPER_BEAM_SIZE = 2
 WHISPER_BEST_OF = 2
 WHISPER_TEMPERATURE = (0.0, 0.2)
 
-DEFAULT_NUM_CLIPS = 5
-MIN_VIRAL_SCORE = 6.0
+DEFAULT_NUM_CLIPS = int(os.getenv("MAX_CLIPS", "5"))
+MIN_VIRAL_SCORE = float(os.getenv("MIN_VIRAL_SCORE", "6.0"))
 
 # Analysis Settings
 CHUNK_STRATEGY = "sliding"  # Options: "smart", "sliding", "semantic", "fixed"

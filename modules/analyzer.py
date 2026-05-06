@@ -9,7 +9,7 @@ import threading
 
 from config import (
     AI_PROVIDER, LLM_MODEL, OPENAI_MODEL, ANTHROPIC_MODEL,
-    AI_TEMPERATURE, OPENAI_API_KEY, ANTHROPIC_API_KEY,
+    AI_TEMPERATURE, OPENAI_API_KEY, ANTHROPIC_API_KEY, OLLAMA_HOST,
     VIRAL_ANALYSIS_PROMPT, MIN_VIRAL_SCORE, MIN_CLIP_LENGTH, MAX_CLIP_LENGTH,
     CHUNK_STRATEGY, CHUNK_DURATION, SLIDING_WINDOW_SIZE, SLIDING_OVERLAP,
     ANALYSIS_PREFILTER_ENABLED, ANALYSIS_CANDIDATE_RATIO,
@@ -86,15 +86,18 @@ class ViralMomentAnalyzer:
         
     def _check_ollama_connection(self):
         try:
-            models = ollama.list()
+            # Use configured host
+            client = ollama.Client(host=OLLAMA_HOST)
+            models = client.list()
             model_names = [model['name'] for model in models['models']]
             if self.model_name not in model_names and f"{self.model_name}:latest" not in model_names:
                 print(f"Warning: Model '{self.model_name}' not found in Ollama.")
                 print(f"Available models: {', '.join(model_names)}")
                 print(f"Please run: ollama pull {self.model_name}")
         except Exception as e:
-            print(f"Warning: Could not connect to Ollama: {e}")
+            print(f"Warning: Could not connect to Ollama at {OLLAMA_HOST}: {e}")
             print("Make sure Ollama is running (ollama serve)")
+            print("Or check your OLLAMA_HOST configuration")
     
     def _check_openai_setup(self):
         if not openai:
@@ -695,7 +698,8 @@ Respond with ONLY valid JSON in this exact format:
         raise ValueError("No JSON object found in response")
 
     def _call_ollama(self, prompt: str) -> str:
-        response = ollama.chat(
+        client = ollama.Client(host=OLLAMA_HOST)
+        response = client.chat(
             model=self.model_name,
             messages=[{'role': 'user', 'content': prompt}],
             options={'temperature': AI_TEMPERATURE}

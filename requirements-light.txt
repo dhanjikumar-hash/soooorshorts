@@ -1,0 +1,17 @@
+# Lightweight requirements (without heavy ML packages)
+flask>=3.0.0
+yt-dlp>=2023.10.13
+faster-whisper>=1.1.0
+ollama>=0.1.7
+numpy>=1.24.0
+Pillow>=10.0.0
+opencv-python>=4.8.0
+ffmpeg-python>=0.2.0
+python-dotenv>=1.0.0
+werkzeug>=2.3.0
+
+# Skip these heavy packages for now:
+# torch>=2.0.0
+# torchaudio>=2.0.0
+# moviepy>=1.0.3
+# openai-whisper>=20231117
