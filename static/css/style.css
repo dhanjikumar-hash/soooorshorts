@@ -902,3 +902,453 @@ body {
     to { transform: rotate(360deg); }
 }
 .fa-spin { animation: spin 1s linear infinite; }
+
+/* ============================================================
+   LIVE SECTIONS (streaming clips + moments during processing)
+   ============================================================ */
+.live-section {
+    margin-top: 16px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    overflow: hidden;
+}
+.live-section-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 8px 12px;
+    background: var(--bg);
+    border-bottom: 1px solid var(--border);
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text-secondary);
+}
+.live-section-header i { color: var(--accent); margin-right: 5px; }
+.live-badge {
+    background: var(--accent);
+    color: #fff;
+    font-size: 11px;
+    font-weight: 700;
+    padding: 1px 7px;
+    border-radius: 20px;
+    min-width: 20px;
+    text-align: center;
+}
+
+/* Clip cards inside live section */
+#liveClips .clip-card {
+    border: none;
+    border-bottom: 1px solid var(--border-soft);
+    border-radius: 0;
+    margin-bottom: 0;
+}
+#liveClips .clip-card:last-child { border-bottom: none; }
+
+/* Moment rows */
+#momentsList { padding: 8px 12px; display: flex; flex-direction: column; gap: 6px; }
+.moment-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 12px;
+}
+.moment-num {
+    width: 18px;
+    text-align: right;
+    color: var(--text-muted);
+    font-variant-numeric: tabular-nums;
+    flex-shrink: 0;
+}
+.moment-bar-wrap {
+    flex: 1;
+    height: 4px;
+    background: var(--border);
+    border-radius: 2px;
+    overflow: hidden;
+}
+.moment-bar {
+    height: 100%;
+    background: var(--accent);
+    border-radius: 2px;
+    transition: width .4s ease;
+}
+.moment-time {
+    color: var(--text-muted);
+    font-variant-numeric: tabular-nums;
+    flex-shrink: 0;
+    width: 80px;
+    text-align: right;
+}
+
+/* ============================================================
+   VIDEO DOWNLOAD BAR
+   ============================================================ */
+.video-download-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 10px 14px;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    margin-bottom: 12px;
+    gap: 12px;
+}
+.video-dl-info {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 12px;
+    color: var(--text-secondary);
+    overflow: hidden;
+}
+.video-dl-info i { color: var(--accent); flex-shrink: 0; }
+.video-dl-info span {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+/* ============================================================
+   CLIP PLAYER
+   ============================================================ */
+.clip-player {
+    margin-top: 10px;
+}
+.clip-player video {
+    width: 100%;
+    border-radius: var(--radius-sm);
+    background: #000;
+    display: block;
+    max-height: 400px;
+}
+
+/* ── Play Button ─────────────────────────────────────────────── */
+.btn-play {
+    padding: 7px 14px;
+    border: 1px solid var(--accent);
+    border-radius: var(--radius-sm);
+    background: var(--accent-light);
+    color: var(--accent);
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all .15s;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+}
+.btn-play:hover {
+    background: var(--accent);
+    color: #fff;
+}
+
+/* ── Clip Player ─────────────────────────────────────────────── */
+.clip-player {
+    margin-top: 10px;
+}
+.clip-player video {
+    width: 100%;
+    max-height: 420px;
+    border-radius: var(--radius-sm);
+    background: #000;
+    display: block;
+}
+
+
+/* ============================================================
+   LIVE CLIPS SECTION (Real-time Playlist)
+   ============================================================ */
+.live-section {
+    margin-top: 24px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 20px;
+    box-shadow: var(--shadow-sm);
+    animation: slideDown 0.3s ease-out;
+}
+
+.live-section-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 16px;
+    padding-bottom: 12px;
+    border-bottom: 1px solid var(--border-soft);
+}
+
+.live-section-header span:first-child {
+    font-weight: 600;
+    font-size: 15px;
+    color: var(--text-primary);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.live-section-header i {
+    color: var(--accent);
+    font-size: 16px;
+}
+
+.live-badge {
+    background: var(--accent);
+    color: white;
+    font-size: 12px;
+    font-weight: 600;
+    padding: 4px 10px;
+    border-radius: 20px;
+    min-width: 28px;
+    text-align: center;
+}
+
+.live-badge.pulse {
+    animation: pulse 2s ease-in-out infinite;
+}
+
+@keyframes pulse {
+    0%, 100% { opacity: 1; transform: scale(1); }
+    50% { opacity: 0.8; transform: scale(1.05); }
+}
+
+.live-clips-grid {
+    display: grid;
+    gap: 16px;
+    max-height: 600px;
+    overflow-y: auto;
+    padding-right: 8px;
+}
+
+.live-clips-grid::-webkit-scrollbar {
+    width: 6px;
+}
+
+.live-clips-grid::-webkit-scrollbar-track {
+    background: var(--border-soft);
+    border-radius: 3px;
+}
+
+.live-clips-grid::-webkit-scrollbar-thumb {
+    background: var(--border);
+    border-radius: 3px;
+}
+
+.live-clips-grid::-webkit-scrollbar-thumb:hover {
+    background: var(--text-muted);
+}
+
+/* Slide in animation for new clips */
+@keyframes slideDown {
+    from {
+        opacity: 0;
+        transform: translateY(-10px);
+    }
+    to {
+        opacity: 1;
+        transform: translateY(0);
+    }
+}
+
+@keyframes slideIn {
+    from {
+        opacity: 0;
+        transform: translateX(-20px);
+    }
+    to {
+        opacity: 1;
+        transform: translateX(0);
+    }
+}
+
+.slide-in {
+    animation: slideIn 0.4s ease-out;
+}
+
+/* Clip card enhancements for live view */
+.live-clips-grid .clip-card {
+    border-left: 3px solid var(--accent);
+    position: relative;
+}
+
+.live-clips-grid .clip-card::before {
+    content: '●';
+    position: absolute;
+    top: 16px;
+    left: -10px;
+    color: var(--success);
+    font-size: 8px;
+    animation: blink 1.5s ease-in-out infinite;
+}
+
+@keyframes blink {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.3; }
+}
+
+/* Moment rows styling */
+.moment-row {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 10px;
+    background: var(--bg);
+    border-radius: var(--radius-sm);
+    margin-bottom: 8px;
+    transition: all 0.2s;
+}
+
+.moment-row:hover {
+    background: var(--border-soft);
+}
+
+.moment-num {
+    font-weight: 600;
+    color: var(--text-secondary);
+    min-width: 24px;
+    text-align: center;
+    font-size: 13px;
+}
+
+.moment-bar-wrap {
+    flex: 1;
+    height: 6px;
+    background: var(--border-soft);
+    border-radius: 3px;
+    overflow: hidden;
+}
+
+.moment-bar {
+    height: 100%;
+    background: linear-gradient(90deg, var(--accent), var(--accent-hover));
+    border-radius: 3px;
+    transition: width 0.3s ease;
+}
+
+.moment-time {
+    font-size: 12px;
+    color: var(--text-muted);
+    font-family: var(--mono);
+    min-width: 80px;
+    text-align: right;
+}
+
+/* Score badges in moments list */
+.clip-score-badge.score-high {
+    background: var(--success);
+}
+
+.clip-score-badge.score-medium {
+    background: var(--warning);
+}
+
+.clip-score-badge.score-low {
+    background: var(--text-muted);
+}
+
+/* Responsive adjustments */
+@media (max-width: 768px) {
+    .live-section {
+        padding: 16px;
+    }
+    
+    .live-clips-grid {
+        max-height: 400px;
+    }
+    
+    .moment-row {
+        flex-wrap: wrap;
+        gap: 8px;
+    }
+    
+    .moment-time {
+        width: 100%;
+        text-align: left;
+        margin-top: 4px;
+    }
+}
+
+
+/* ============================================================
+   AUTO-PLAYING CLIP ENHANCEMENTS
+   ============================================================ */
+
+/* Highlight the currently playing clip */
+.clip-card.is-playing {
+    border: 2px solid var(--accent);
+    box-shadow: 0 0 0 4px var(--accent-light);
+}
+
+/* Video player styling */
+.clip-player {
+    margin-top: 12px;
+    border-radius: var(--radius-sm);
+    overflow: hidden;
+    background: #000;
+    transition: all 0.3s ease;
+}
+
+.clip-player video {
+    width: 100%;
+    height: auto;
+    display: block;
+    max-height: 400px;
+}
+
+/* Playing indicator */
+.clip-card.is-playing::after {
+    content: '▶ NOW PLAYING';
+    position: absolute;
+    top: 12px;
+    right: 12px;
+    background: var(--accent);
+    color: white;
+    font-size: 10px;
+    font-weight: 600;
+    padding: 4px 8px;
+    border-radius: 4px;
+    letter-spacing: 0.5px;
+    animation: fadeInOut 2s ease-in-out infinite;
+}
+
+@keyframes fadeInOut {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.6; }
+}
+
+/* Enhanced clip card for live view */
+.live-clips-grid .clip-card {
+    transition: all 0.3s ease;
+}
+
+.live-clips-grid .clip-card:hover {
+    transform: translateY(-2px);
+    box-shadow: var(--shadow);
+}
+
+/* Video controls enhancement */
+.clip-player video::-webkit-media-controls-panel {
+    background: linear-gradient(transparent, rgba(0,0,0,0.8));
+}
+
+/* Loading state for video */
+.clip-player video:not([src]) {
+    background: var(--border-soft);
+    min-height: 200px;
+}
+
+/* Smooth expand animation for player */
+.clip-player:not(.d-none) {
+    animation: expandDown 0.3s ease-out;
+}
+
+@keyframes expandDown {
+    from {
+        max-height: 0;
+        opacity: 0;
+    }
+    to {
+        max-height: 500px;
+        opacity: 1;
+    }
+}

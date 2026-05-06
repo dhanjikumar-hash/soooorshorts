@@ -28,65 +28,157 @@ class VideoProcessor:
 
     def detect_face_center(self, video_path: str, start_time: float, duration: float) -> Optional[Tuple[float, float]]:
         """
-        Sample frames from the clip and return the average face center
-        as (x_ratio, y_ratio) — both in range [0, 1] relative to frame size.
-        Returns None if no face found (fallback to center crop).
+        Enhanced face detection with multiple cascades and better tracking.
+        Extract frames via FFmpeg, run improved OpenCV face detection,
+        return weighted average face center as (x_ratio, y_ratio).
+        Returns None if no face found → fallback to center crop.
         """
+        import subprocess
+        import tempfile
+        import os
+
         try:
-            cap = cv2.VideoCapture(str(video_path))
-            if not cap.isOpened():
+            face_cascade = _get_face_cascade()
+            if face_cascade.empty():
                 return None
 
-            fps = cap.get(cv2.CAP_PROP_FPS) or 25
-            total_frames = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
-            vid_width  = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
-            vid_height = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
+            # Load profile face cascade for better side-view detection
+            profile_cascade_path = cv2.data.haarcascades + 'haarcascade_profileface.xml'
+            profile_cascade = cv2.CascadeClassifier(profile_cascade_path)
 
-            # Sample up to 6 frames spread across the clip
-            start_frame = int(start_time * fps)
-            end_frame   = min(start_frame + int(duration * fps), total_frames - 1)
-            sample_count = min(6, max(1, end_frame - start_frame))
-            sample_frames = [
-                start_frame + int(i * (end_frame - start_frame) / sample_count)
+            # Find FFmpeg binary
+            ffmpeg_bin = None
+            for candidate in ['ffmpeg',
+                               '/usr/local/opt/ffmpeg/bin/ffmpeg',
+                               '/opt/homebrew/bin/ffmpeg',
+                               '/usr/bin/ffmpeg']:
+                try:
+                    subprocess.run([candidate, '-version'],
+                                   capture_output=True, timeout=3)
+                    ffmpeg_bin = candidate
+                    break
+                except FileNotFoundError:
+                    continue
+
+            if ffmpeg_bin is None:
+                print("   ⚠️  FFmpeg not found for face detection — using center crop")
+                return None
+
+            # Sample more frames for better accuracy (up to 8 frames)
+            sample_count = min(8, max(3, int(duration * 0.5)))
+            timestamps = [
+                start_time + (i + 0.5) * duration / sample_count
                 for i in range(sample_count)
             ]
 
-            face_cascade = _get_face_cascade()
-            cx_list, cy_list = [], []
+            face_detections = []  # Store (cx, cy, confidence_score)
 
-            for frame_idx in sample_frames:
-                cap.set(cv2.CAP_PROP_POS_FRAMES, frame_idx)
-                ret, frame = cap.read()
-                if not ret:
+            for ts in timestamps:
+                tmp = tempfile.NamedTemporaryFile(suffix='.jpg', delete=False)
+                tmp.close()
+
+                try:
+                    result = subprocess.run(
+                        [ffmpeg_bin, '-y',
+                         '-ss', str(ts),
+                         '-i', video_path,
+                         '-vframes', '1',
+                         '-q:v', '2',
+                         tmp.name],
+                        capture_output=True, timeout=10
+                    )
+                except Exception:
+                    if os.path.exists(tmp.name):
+                        os.unlink(tmp.name)
                     continue
 
+                if not os.path.exists(tmp.name) or os.path.getsize(tmp.name) == 0:
+                    if os.path.exists(tmp.name):
+                        os.unlink(tmp.name)
+                    continue
+
+                frame = cv2.imread(tmp.name)
+                os.unlink(tmp.name)
+
+                if frame is None:
+                    continue
+
+                h, w = frame.shape[:2]
                 gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
-                faces = face_cascade.detectMultiScale(
-                    gray,
-                    scaleFactor=1.1,
-                    minNeighbors=4,
-                    minSize=(40, 40)
-                )
+                
+                # Apply histogram equalization for better detection in varying lighting
+                gray = cv2.equalizeHist(gray)
+
+                # Try frontal face detection with multiple scale factors
+                faces = []
+                for scale_factor in [1.05, 1.1, 1.15]:
+                    detected = face_cascade.detectMultiScale(
+                        gray,
+                        scaleFactor=scale_factor,
+                        minNeighbors=5,
+                        minSize=(max(40, int(w * 0.08)), max(40, int(h * 0.08))),
+                        flags=cv2.CASCADE_SCALE_IMAGE
+                    )
+                    if len(detected) > 0:
+                        faces = detected
+                        break
+
+                # If no frontal face, try profile detection
+                if len(faces) == 0 and not profile_cascade.empty():
+                    faces = profile_cascade.detectMultiScale(
+                        gray,
+                        scaleFactor=1.1,
+                        minNeighbors=4,
+                        minSize=(max(40, int(w * 0.08)), max(40, int(h * 0.08)))
+                    )
 
                 if len(faces) > 0:
-                    # Pick the largest face (most prominent speaker)
+                    # Find the largest face (most likely the speaker)
                     largest = max(faces, key=lambda f: f[2] * f[3])
-                    x, y, w, h = largest
-                    cx_list.append((x + w / 2) / vid_width)
-                    cy_list.append((y + h / 2) / vid_height)
+                    x, y, fw, fh = largest
+                    
+                    # Calculate center
+                    cx = (x + fw / 2) / w
+                    cy = (y + fh / 2) / h
+                    
+                    # Calculate confidence based on face size (larger = more confident)
+                    face_area = (fw * fh) / (w * h)
+                    confidence = min(1.0, face_area * 10)  # Normalize
+                    
+                    face_detections.append((cx, cy, confidence))
 
-            cap.release()
+            if not face_detections:
+                return None
 
-            if not cx_list:
-                return None  # No face found → use center crop
+            # Use weighted average based on confidence scores
+            total_weight = sum(conf for _, _, conf in face_detections)
+            if total_weight == 0:
+                return None
+                
+            weighted_cx = sum(cx * conf for cx, cy, conf in face_detections) / total_weight
+            weighted_cy = sum(cy * conf for cx, cy, conf in face_detections) / total_weight
+            
+            # Filter outliers: remove detections too far from weighted average
+            filtered_detections = []
+            for cx, cy, conf in face_detections:
+                distance = ((cx - weighted_cx) ** 2 + (cy - weighted_cy) ** 2) ** 0.5
+                if distance < 0.2:  # Within 20% of frame
+                    filtered_detections.append((cx, cy, conf))
+            
+            # Recalculate with filtered detections
+            if filtered_detections:
+                total_weight = sum(conf for _, _, conf in filtered_detections)
+                avg_cx = sum(cx * conf for cx, cy, conf in filtered_detections) / total_weight
+                avg_cy = sum(cy * conf for cx, cy, conf in filtered_detections) / total_weight
+            else:
+                avg_cx = weighted_cx
+                avg_cy = weighted_cy
 
-            avg_cx = float(np.mean(cx_list))
-            avg_cy = float(np.mean(cy_list))
-            print(f"   🎯 Face detected at ({avg_cx:.2f}, {avg_cy:.2f}) — using smart crop")
-            return avg_cx, avg_cy
+            print(f"   🎯 Face detected at ({avg_cx:.2f}, {avg_cy:.2f}) from {len(face_detections)} frames — smart crop active")
+            return float(avg_cx), float(avg_cy)
 
         except Exception as e:
-            print(f"   ⚠️  Face detection failed: {e} — falling back to center crop")
+            print(f"   ⚠️  Face detection error: {e} — using center crop")
             return None
 
     def _compute_crop(self, width: int, height: int,

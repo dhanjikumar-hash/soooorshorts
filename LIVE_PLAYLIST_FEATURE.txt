@@ -1,0 +1,88 @@
+LIVE PLAYLIST FEATURE - ADDED! ✨
+===================================
+
+Ab jaise hi clip ready hoga, UI me turant dikhega!
+
+WHAT'S NEW:
+-----------
+
+1. REAL-TIME PLAYLIST
+   - Jaise hi clip extract + subtitle complete ho
+   - Turant UI me dikhta hai
+   - Play button se directly dekh sakte ho
+   - Download button bhi hai
+
+2. LIVE COUNTER
+   - "Ready Clips (Live)" section
+   - Badge me count dikhta hai (animated pulse)
+   - Har naya clip slide-in animation ke saath aata hai
+
+3. VISUAL INDICATORS
+   - Green dot (●) har ready clip ke paas
+   - Blinking animation
+   - Left border highlight (blue)
+   - Auto-scroll to new clip
+
+4. ALL MOMENTS LIST
+   - Sab analyzed moments dikhte hain
+   - Score-wise sorted
+   - Color-coded (green/yellow/gray)
+   - Progress bar for each moment
+
+HOW IT LOOKS:
+-------------
+
+┌─────────────────────────────────────────┐
+│ Processing                         2:34  │
+│ ████████████░░░░░░░░░░░░░░░░ 45%       │
+│ 🎯 Viral Moment #2 Found! (score: 8.5) │
+│                                          │
+│ ⚡ Ready Clips (Live)              [2]  │ ← Animated badge
+│ ┌────────────────────────────────────┐  │
+│ │ ● viral_clip_1_score_10.0_subtitled│  │ ← Green dot
+│ │   ⏱ 45.2s  📹 12.3 MB  💬 Subtitles│  │
+│ │   [▶ Play] [⬇ Download]           │  │
+│ └────────────────────────────────────┘  │
+│ ┌────────────────────────────────────┐  │
+│ │ ● viral_clip_2_score_8.5_subtitled │  │ ← New clip!
+│ │   ⏱ 38.7s  📹 10.1 MB  💬 Subtitles│  │
+│ │   [▶ Play] [⬇ Download]           │  │
+│ └────────────────────────────────────┘  │
+│                                          │
+│ 📊 All Analyzed Moments           [15]  │
+│ 1. ████████████████████ 10.0  0:12-0:57│
+│ 2. ████████████████░░░░  8.5  1:23-2:01│
+│ 3. ████████████░░░░░░░░  7.2  3:45-4:20│
+│ ...                                     │
+└─────────────────────────────────────────┘
+
+FEATURES:
+---------
+
+✅ Real-time updates (every 1.5 seconds)
+✅ Smooth animations (slide-in, pulse, blink)
+✅ Auto-scroll to new clips
+✅ In-browser video player
+✅ Direct download buttons
+✅ Score-based color coding
+✅ Responsive design
+✅ Scrollable playlist (max 600px height)
+
+RESTART TO SEE:
+---------------
+
+1. Stop server: Ctrl+C
+2. Start: python app.py
+3. Process a video
+4. Watch clips appear in real-time! 🎬
+
+TECHNICAL:
+----------
+
+- JavaScript polls /api/status every 1.5s
+- Backend sends ready_clips array
+- Frontend renders new clips incrementally
+- CSS animations for smooth UX
+- Video streaming with range requests
+
+Enjoy watching your clips appear live! 🚀

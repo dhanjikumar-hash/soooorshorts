@@ -102,33 +102,67 @@ Examples:
         print(f"✅ Transcription complete: {len(transcript['segments'])} segments")
         
         print(f"\n🤖 Analyzing transcript for viral moments (provider: {args.provider})...")
+        print("🔄 Sequential mode: Each clip will be completed before finding the next one\n")
+        
         analyzer = ViralMomentAnalyzer(provider=args.provider)
-
-        # --- Streaming pipeline setup ---
-        processor_stream = VideoProcessor()
-        stream_lock = threading.Lock()
-        streamed_clips = []          # clips extracted while analysis still runs
-        clip_counter = [0]
-
+        processor = VideoProcessor()
+        generator = SubtitleGenerator()
+        
+        if args.output_dir:
+            generator.output_dir = Path(args.output_dir)
+            generator.output_dir.mkdir(exist_ok=True)
+        
+        # Sequential processing: find → extract → subtitle → repeat
+        final_clips = []
+        validated_moments = []
+        clip_counter = 0
+        
         def on_moment_found(moment):
-            """Called immediately when a chunk scores above threshold."""
-            with stream_lock:
-                clip_counter[0] += 1
-                idx = clip_counter[0]
-
-            print(f"\n🚀 [Streaming] Clip {idx} queued (score {moment['score']:.1f}) — extracting now...")
+            """Called when a viral moment is found - process it immediately"""
+            nonlocal clip_counter
+            
+            # Check if we already have enough clips
+            if clip_counter >= args.clips:
+                return
+            
+            # Check minimum score
+            if moment['score'] < args.min_score:
+                print(f"⏭️  Skipping clip (score {moment['score']:.1f} < {args.min_score})")
+                return
+            
+            clip_counter += 1
+            print(f"\n{'='*60}")
+            print(f"🎯 Viral Moment #{clip_counter} Found!")
+            print(f"   Score: {moment['score']:.1f}/10")
+            print(f"   Reason: {moment['reason'][:80]}...")
+            print(f"{'='*60}")
+            
             try:
+                # Step 1: Refine moment boundaries
+                print(f"📐 Refining clip boundaries...")
                 refined = analyzer.refine_moments([moment], transcript)
-                validated = processor_stream.validate_timestamps(video_path, refined)
+                validated = processor.validate_timestamps(video_path, refined)
+                
                 if not validated:
+                    print(f"⚠️  Clip validation failed, skipping...")
                     return
+                
                 m = validated[0]
-                output_name = f"viral_clip_{idx}_score_{m['score']:.1f}"
-                clip_path = processor_stream.extract_clip(
-                    video_path, m['start'], m['end'],
+                validated_moments.append(m)
+                
+                # Step 2: Extract clip
+                output_name = f"viral_clip_{clip_counter}_score_{m['score']:.1f}"
+                print(f"✂️  Extracting clip ({m['duration']:.1f}s)...")
+                
+                clip_path = processor.extract_clip(
+                    video_path, 
+                    m['start'], 
+                    m['end'],
                     output_name,
                     vertical_format=(args.format == 'vertical')
                 )
+                
+                # Save metadata
                 metadata_path = Path(clip_path).with_suffix('.json')
                 with open(metadata_path, 'w') as f:
                     json.dump({
@@ -141,137 +175,59 @@ Examples:
                         'original_start': m.get('original_start', m['start']),
                         'original_end': m.get('original_end', m['end']),
                     }, f, indent=2)
-                with stream_lock:
-                    streamed_clips.append((clip_path, m))
-                print(f"✅ [Streaming] Clip {idx} ready: {Path(clip_path).name}")
+                
+                print(f"✅ Clip extracted: {Path(clip_path).name}")
+                
+                # Step 3: Add subtitles (if enabled)
+                if not args.no_subtitles:
+                    print(f"🎨 Adding subtitles (style: {args.subtitle_style})...")
+                    
+                    final_path = generator.add_subtitles(
+                        clip_path,
+                        transcript,
+                        m.get('original_start', m['start']),
+                        m.get('original_end', m['end']),
+                        output_name,
+                        vertical_format=(args.format == 'vertical'),
+                        clip_start_time=m['start'],
+                        style_template=args.subtitle_style,
+                        language=transcript.get('language', 'en')
+                    )
+                    
+                    print(f"✅ Subtitles added: {Path(final_path).name}")
+                    final_clips.append(final_path)
+                else:
+                    final_clips.append(clip_path)
+                
+                print(f"✨ Clip #{clip_counter} complete! Moving to next moment...\n")
+                
             except Exception as e:
-                print(f"⚠️  [Streaming] Clip {idx} failed: {e}")
-
-        # Run analysis — clips are extracted in background as each chunk qualifies
+                print(f"❌ Error processing clip #{clip_counter}: {e}")
+                import traceback
+                traceback.print_exc()
+        
+        # Run analysis with sequential processing callback
         viral_moments = analyzer.analyze_transcript(
             transcript,
             on_moment_found=on_moment_found
         )
         
-        if not viral_moments:
-            if streamed_clips:
-                print(f"\n⚠️  Analysis threshold not met but {len(streamed_clips)} clips were streamed.")
+        if not final_clips:
+            print("\n❌ No viral clips were created.")
+            if viral_moments:
+                print(f"Found {len(viral_moments)} moments but none met the criteria:")
+                print(f"  - Minimum score: {args.min_score}/10")
+                print(f"  - Maximum clips: {args.clips}")
+                print("\nTop moments found:")
+                for i, m in enumerate(viral_moments[:3], 1):
+                    print(f"  {i}. Score {m['score']:.1f}: {m['reason'][:60]}...")
             else:
-                print("\n❌ No viral moments found with sufficient score.")
-                print("Try a different video or adjust the viral score threshold.")
-                sys.exit(0)
-
-        print(f"✅ Found {len(viral_moments)} potential viral moments!")
-
-        # Use streamed clips (already extracted during analysis)
-        with stream_lock:
-            clip_paths   = [c[0] for c in streamed_clips]
-            validated_moments = [c[1] for c in streamed_clips]
-
-        # If we need more clips than were streamed, top up from remaining moments
-        if len(clip_paths) < args.clips:
-            already_streamed_starts = {m['start'] for m in validated_moments}
-            remaining = [
-                m for m in viral_moments
-                if m['start'] not in already_streamed_starts
-                   and m['score'] >= args.min_score
-            ]
-            remaining = select_moments(remaining, args.clips - len(clip_paths))
-
-            if remaining:
-                print(f"\n✂️  Extracting {len(remaining)} additional clips...")
-                processor_extra = VideoProcessor()
-                extra_refined   = analyzer.refine_moments(remaining, transcript)
-                extra_validated = processor_extra.validate_timestamps(video_path, extra_refined)
-
-                def extra_progress(done, total):
-                    print(f"Extra clips: {done}/{total}")
-
-                extra_paths = processor_extra.extract_multiple_clips_parallel(
-                    video_path, extra_validated, "viral_clip_extra", extra_progress
-                )
-                clip_paths.extend(extra_paths)
-                validated_moments.extend(extra_validated)
-
-        print(f"\n✅ Total clips ready: {len(clip_paths)}")
-        
-        # Filter by minimum score
-        high_scoring_moments = [m for m in viral_moments if m['score'] >= args.min_score]
-        
-        if not high_scoring_moments:
-            print(f"\n⚠️ No moments reached the minimum score of {args.min_score}/10.")
-            print(f"Showing top {min(3, len(viral_moments))} moments instead:")
-            high_scoring_moments = viral_moments[:min(3, len(viral_moments))]
-        else:
-            print(f"✅ {len(high_scoring_moments)} moments with score ≥ {args.min_score}/10")
-        
-        selected_moments = select_moments(high_scoring_moments, args.clips)
-        
-        if not selected_moments:
-            print("\n❌ No moments selected.")
+                print("No viral moments found in the video.")
             sys.exit(0)
         
-        print(f"\n✂️  Extracting {len(selected_moments)} clips...")
-        processor = VideoProcessor()
-        
-        refined_moments = analyzer.refine_moments(selected_moments, transcript)
-        validated_moments = processor.validate_timestamps(video_path, refined_moments)
-        
-        # Use parallel clip extraction for faster processing
-        print(f"🚀 Using parallel processing ({min(len(validated_moments), 4)} workers)")
-        
-        def progress_callback(completed, total):
-            progress_percent = (completed / total) * 100
-            print(f"Progress: {completed}/{total} clips ({progress_percent:.1f}%)")
-        
-        # Extract all clips in parallel
-        clip_paths = processor.extract_multiple_clips_parallel(
-            video_path, 
-            validated_moments, 
-            "viral_clip",
-            progress_callback
-        )
-        
-        print(f"✅ Extracted {len(clip_paths)} clips successfully!")
-        
-        if not args.no_subtitles and clip_paths:
-            print(f"\n🎨 Adding animated subtitles to clips in parallel...")
-            generator = SubtitleGenerator()
-            
-            if args.output_dir:
-                generator.output_dir = Path(args.output_dir)
-                generator.output_dir.mkdir(exist_ok=True)
-            
-            # Prepare metadata for parallel processing
-            metadata_list = []
-            for clip_path in clip_paths:
-                try:
-                    metadata_path = Path(clip_path).with_suffix('.json')
-                    with open(metadata_path, 'r') as f:
-                        metadata = json.load(f)
-                    metadata_list.append(metadata)
-                except Exception as e:
-                    print(f"Warning: Could not load metadata for {clip_path}: {e}")
-                    metadata_list.append({})
-            
-            # Use parallel subtitle processing
-            print(f"🚀 Using parallel subtitle processing ({min(len(clip_paths), 2)} workers)")
-            
-            def subtitle_progress_callback(completed, total):
-                progress_percent = (completed / total) * 100
-                print(f"Subtitle Progress: {completed}/{total} clips ({progress_percent:.1f}%)")
-            
-            final_clips = SubtitleGenerator.process_clip_subtitles_batch(
-                clip_paths,
-                transcript,
-                metadata_list,
-                args.subtitle_style,
-                subtitle_progress_callback
-            )
-            
-            print(f"✅ Added subtitles to {len(final_clips)} clips!")
-        else:
-            final_clips = clip_paths
+        print(f"\n{'='*60}")
+        print(f"🎉 All clips processed successfully!")
+        print(f"{'='*60}")
         
         summary_path = create_summary_report(video_metadata, validated_moments, final_clips)
         

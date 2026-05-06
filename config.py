@@ -64,157 +64,157 @@ VERTICAL_SUBTITLE_STYLE = {
 # Subtitle style templates
 SUBTITLE_TEMPLATES = {
     "Classic": {
-        "description": "White text with black outline",
+        "description": "White text with black outline - High Quality",
         "horizontal": {
-            "fontsize": 80,
+            "fontsize": 85,
             "color": (255, 255, 255),
             "stroke_color": (0, 0, 0),
-            "stroke_width": 4,
+            "stroke_width": 6,
             "position": 0.85,
-            "max_words": 3
+            "max_words": 2
         },
         "vertical": {
-            "fontsize": 100,
+            "fontsize": 120,
             "color": (255, 255, 255),
             "stroke_color": (0, 0, 0),
-            "stroke_width": 5,
-            "position": 0.7,
+            "stroke_width": 8,
+            "position": 0.72,
             "max_words": 2
         }
     },
     "Bold Yellow": {
-        "description": "Yellow text with thick black outline",
+        "description": "Yellow text with thick black outline - Viral Style",
         "horizontal": {
-            "fontsize": 85,
+            "fontsize": 90,
             "color": (255, 255, 0),
             "stroke_color": (0, 0, 0),
-            "stroke_width": 6,
+            "stroke_width": 8,
             "position": 0.85,
-            "max_words": 3
+            "max_words": 2
         },
         "vertical": {
-            "fontsize": 110,
+            "fontsize": 130,
             "color": (255, 255, 0),
             "stroke_color": (0, 0, 0),
-            "stroke_width": 7,
-            "position": 0.7,
+            "stroke_width": 10,
+            "position": 0.72,
             "max_words": 2
         }
     },
     "Submagic Yellow": {
-        "description": "Bold yellow captions with smart emojis",
+        "description": "Bold yellow captions with smart emojis - Premium Quality",
         "horizontal": {
-            "fontsize": 90,
+            "fontsize": 95,
             "color": (255, 255, 0),
             "stroke_color": (0, 0, 0),
-            "stroke_width": 7,
+            "stroke_width": 9,
             "position": 0.84,
             "max_words": 2,
             "smart_emojis": True,
-            "emoji_density": 0.45
+            "emoji_density": 0.35
         },
         "vertical": {
-            "fontsize": 120,
+            "fontsize": 135,
             "color": (255, 255, 0),
             "stroke_color": (0, 0, 0),
-            "stroke_width": 8,
+            "stroke_width": 11,
             "position": 0.72,
             "max_words": 2,
             "smart_emojis": True,
-            "emoji_density": 0.45
+            "emoji_density": 0.35
         }
     },
     "Minimal": {
-        "description": "Small white text with thin outline",
+        "description": "Clean white text with subtle outline",
         "horizontal": {
-            "fontsize": 60,
-            "color": (255, 255, 255),
-            "stroke_color": (0, 0, 0),
-            "stroke_width": 2,
-            "position": 0.9,
-            "max_words": 4
-        },
-        "vertical": {
-            "fontsize": 80,
+            "fontsize": 70,
             "color": (255, 255, 255),
             "stroke_color": (0, 0, 0),
             "stroke_width": 3,
-            "position": 0.8,
+            "position": 0.9,
             "max_words": 3
+        },
+        "vertical": {
+            "fontsize": 90,
+            "color": (255, 255, 255),
+            "stroke_color": (0, 0, 0),
+            "stroke_width": 4,
+            "position": 0.8,
+            "max_words": 2
         }
     },
     "TikTok Style": {
-        "description": "Large white text with red/blue shadow",
+        "description": "Large white text with colored shadow - Trending",
         "horizontal": {
-            "fontsize": 90,
+            "fontsize": 95,
             "color": (255, 255, 255),
             "stroke_color": (255, 0, 100),
-            "stroke_width": 4,
+            "stroke_width": 6,
             "position": 0.85,
             "max_words": 2
         },
         "vertical": {
-            "fontsize": 120,
+            "fontsize": 130,
             "color": (255, 255, 255),
             "stroke_color": (255, 0, 100),
-            "stroke_width": 5,
+            "stroke_width": 7,
             "position": 0.8,
             "max_words": 2
         }
     },
     "Neon": {
-        "description": "Cyan text with purple glow",
+        "description": "Cyan text with purple glow - Eye-catching",
         "horizontal": {
-            "fontsize": 85,
+            "fontsize": 90,
             "color": (0, 255, 255),
             "stroke_color": (128, 0, 255),
-            "stroke_width": 5,
+            "stroke_width": 7,
             "position": 0.85,
-            "max_words": 3
+            "max_words": 2
         },
         "vertical": {
-            "fontsize": 105,
+            "fontsize": 115,
             "color": (0, 255, 255),
             "stroke_color": (128, 0, 255),
-            "stroke_width": 6,
-            "position": 0.7,
+            "stroke_width": 8,
+            "position": 0.72,
             "max_words": 2
         }
     },
     "Ultra Bold": {
-        "description": "Extra thick white text with heavy black outline",
+        "description": "Extra thick white text - Maximum Impact",
         "horizontal": {
-            "fontsize": 100,
+            "fontsize": 105,
             "color": (255, 255, 255),
             "stroke_color": (0, 0, 0),
-            "stroke_width": 10,
+            "stroke_width": 12,
             "position": 0.85,
             "max_words": 2
         },
         "vertical": {
-            "fontsize": 140,
-            "color": (255, 255, 255),
-            "stroke_color": (0, 0, 0),
-            "stroke_width": 12,
-            "position": 0.8,
-            "max_words": 2
-        }
-    },
-    "Viral Bold": {
-        "description": "Massive white text with extreme black outline",
-        "horizontal": {
-            "fontsize": 110,
+            "fontsize": 150,
             "color": (255, 255, 255),
             "stroke_color": (0, 0, 0),
             "stroke_width": 15,
+            "position": 0.8,
+            "max_words": 1
+        }
+    },
+    "Viral Bold": {
+        "description": "Massive white text - Extreme Attention",
+        "horizontal": {
+            "fontsize": 115,
+            "color": (255, 255, 255),
+            "stroke_color": (0, 0, 0),
+            "stroke_width": 16,
             "position": 0.85,
             "max_words": 1
         },
         "vertical": {
-            "fontsize": 160,
+            "fontsize": 170,
             "color": (255, 255, 255),
             "stroke_color": (0, 0, 0),
-            "stroke_width": 18,
+            "stroke_width": 20,
             "position": 0.8,
             "max_words": 1
         }

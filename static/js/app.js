@@ -8,7 +8,6 @@ let uploadedPath   = '';
 
 // ── Init ──────────────────────────────────────────────────────
 document.addEventListener('DOMContentLoaded', () => {
-    // File drop
     const fileInput = document.getElementById('videoFile');
     const fileDrop  = document.getElementById('fileDrop');
 
@@ -32,7 +31,6 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     });
 
-    // Auto system check
     setTimeout(checkSystem, 800);
 });
 
@@ -69,7 +67,7 @@ async function handleFileUpload(e) {
         return;
     }
 
-    showStatus(`Uploading ${file.name}…`);
+    showStatus('Uploading ' + file.name + '…');
 
     const fd = new FormData();
     fd.append('file', file);
@@ -79,9 +77,7 @@ async function handleFileUpload(e) {
         const data = await res.json();
         if (!res.ok) throw new Error(data.error);
         uploadedPath = data.path;
-        showStatus(`Uploaded: ${data.filename} (${data.size_mb} MB)`, 'success');
-
-        // Update drop zone label
+        showStatus('Uploaded: ' + data.filename + ' (' + data.size_mb + ' MB)', 'success');
         const span = document.querySelector('#fileDrop span');
         if (span) span.textContent = data.filename;
     } catch (err) {
@@ -105,15 +101,15 @@ async function handleSubmit() {
 
     const payload = {
         url,
-        file_path:          filePath,
-        quality:            document.getElementById('quality').value,
-        num_clips:          parseInt(document.getElementById('numClips').value),
-        min_score:          parseFloat(document.getElementById('minScore').value),
-        subtitle_style:     document.getElementById('subtitleStyle').value,
-        output_format:      document.getElementById('outputFormat').value,
-        add_subtitles:      document.getElementById('addSubtitles').checked,
-        ai_provider:        document.getElementById('aiProvider').value,
-        language:           document.getElementById('language').value,
+        file_path:           filePath,
+        quality:             document.getElementById('quality').value,
+        num_clips:           parseInt(document.getElementById('numClips').value),
+        min_score:           parseFloat(document.getElementById('minScore').value),
+        subtitle_style:      document.getElementById('subtitleStyle').value,
+        output_format:       document.getElementById('outputFormat').value,
+        add_subtitles:       document.getElementById('addSubtitles').checked,
+        ai_provider:         document.getElementById('aiProvider').value,
+        language:            document.getElementById('language').value,
         parallel_processing: document.getElementById('parallelProcessing').checked,
     };
 
@@ -147,17 +143,27 @@ function startPolling() {
 async function poll() {
     if (!currentJobId) return;
     try {
-        const res  = await fetch(`/api/status/${currentJobId}`);
+        const res  = await fetch('/api/status/' + currentJobId);
         const data = await res.json();
         if (!res.ok) return;
 
         updateProgress(data);
 
+        // Show streaming clips as they arrive
+        if (data.ready_clips && data.ready_clips.length > 0) {
+            renderLiveClips(data.ready_clips);
+        }
+
+        // Show all analyzed moments
+        if (data.all_moments && data.all_moments.length > 0) {
+            renderAllMoments(data.all_moments);
+        }
+
         if (data.status === 'completed') {
             stopPolling();
             setProcessing(false);
             hideProgressPanel();
-            showResults(data.result);
+            showResults(data.result, data.ready_clips, data.video_file);
         } else if (data.status === 'error') {
             stopPolling();
             setProcessing(false);
@@ -188,9 +194,8 @@ function updateProgress(data) {
     document.getElementById('progressPct').textContent  = pct + '%';
     document.getElementById('progressMsg').textContent  = data.message || '';
 
-    // Pipeline steps
-    const order = ['downloading','transcribing','analyzing','extracting','subtitles'];
-    const cur   = PIPE_MAP[data.status];
+    const order  = ['downloading','transcribing','analyzing','extracting','subtitles'];
+    const cur    = PIPE_MAP[data.status];
     const curIdx = order.indexOf(cur);
 
     order.forEach((key, idx) => {
@@ -215,6 +220,13 @@ function showProgressPanel() {
     document.getElementById('infoPanel').classList.add('d-none');
     document.getElementById('resultsPanel').classList.add('d-none');
     document.getElementById('progressPanel').classList.remove('d-none');
+
+    // Remove old live sections
+    ['liveClipsSection','allMomentsSection'].forEach(id => {
+        const el = document.getElementById(id);
+        if (el) el.remove();
+    });
+
     startTimer();
 }
 
@@ -231,64 +243,276 @@ function startTimer() {
         const m   = Math.floor(s / 60);
         const sec = s % 60;
         document.getElementById('elapsedTime').textContent =
-            `${m}:${String(sec).padStart(2,'0')}`;
+            m + ':' + String(sec).padStart(2,'0');
     }, 1000);
 }
+
 function stopTimer() {
     clearInterval(timerInterval);
     timerInterval = null;
 }
 
+// ── Live Clips (streaming during processing) ──────────────────
+function renderLiveClips(clips) {
+    let section = document.getElementById('liveClipsSection');
+    if (!section) {
+        section = document.createElement('div');
+        section.id = 'liveClipsSection';
+        section.className = 'live-section';
+        section.innerHTML =
+            '<div class="live-section-header">' +
+                '<span><i class="fas fa-bolt"></i> Ready Clips (Live)</span>' +
+                '<span class="live-badge pulse" id="liveClipCount">0</span>' +
+            '</div>' +
+            '<div id="liveClips" class="live-clips-grid"></div>';
+        
+        // Insert after progress card
+        const progressCard = document.querySelector('.progress-card');
+        if (progressCard) {
+            progressCard.parentNode.insertBefore(section, progressCard.nextSibling);
+        } else {
+            document.getElementById('progressPanel').appendChild(section);
+        }
+    }
+
+    const container = document.getElementById('liveClips');
+    const existing  = container.querySelectorAll('.clip-card').length;
+    const newClipsCount = clips.length - existing;
+    
+    document.getElementById('liveClipCount').textContent = clips.length;
+
+    // Add new clips with animation
+    clips.slice(existing).forEach((clip, idx) => {
+        const card = buildClipCard(clip, true); // true = auto-open player
+        card.style.animationDelay = (idx * 0.1) + 's';
+        card.classList.add('slide-in');
+        container.appendChild(card);
+        
+        // Auto-play the latest clip
+        if (idx === newClipsCount - 1) {
+            setTimeout(() => {
+                card.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                // Auto-open and play the latest clip
+                const pid = 'p_' + clip.filename.replace(/[^a-zA-Z0-9]/g, '_');
+                autoPlayClip(clip.filename, pid);
+            }, 300);
+        }
+    });
+}
+
+// ── All Moments ───────────────────────────────────────────────
+function renderAllMoments(moments) {
+    let section = document.getElementById('allMomentsSection');
+    if (!section) {
+        section = document.createElement('div');
+        section.id = 'allMomentsSection';
+        section.className = 'live-section';
+        section.innerHTML =
+            '<div class="live-section-header">' +
+                '<span><i class="fas fa-chart-bar"></i> All Analyzed Moments</span>' +
+                '<span class="live-badge">' + moments.length + '</span>' +
+            '</div>' +
+            '<div id="momentsList"></div>';
+        document.getElementById('progressPanel').appendChild(section);
+    }
+
+    const list = document.getElementById('momentsList');
+    list.innerHTML = '';
+    moments
+        .slice()
+        .sort((a, b) => b.score - a.score)
+        .forEach((m, i) => {
+            const cls = m.score >= 8 ? 'score-high' : m.score >= 6 ? 'score-medium' : 'score-low';
+            const row = document.createElement('div');
+            row.className = 'moment-row';
+            row.innerHTML =
+                '<span class="moment-num">' + (i+1) + '</span>' +
+                '<div class="moment-bar-wrap"><div class="moment-bar" style="width:' + (m.score*10) + '%"></div></div>' +
+                '<span class="clip-score-badge ' + cls + '">' + m.score.toFixed(1) + '</span>' +
+                '<span class="moment-time">' + fmtSec(m.start) + '–' + fmtSec(m.end) + '</span>';
+            list.appendChild(row);
+        });
+}
+
+function fmtSec(s) {
+    const m   = Math.floor(s / 60);
+    const sec = Math.floor(s % 60);
+    return m + ':' + String(sec).padStart(2,'0');
+}
+
+// ── Build Clip Card ───────────────────────────────────────────
+function buildClipCard(clip, autoOpen = false) {
+    const m     = clip.moment || {};
+    const score = parseFloat(m.score) || 0;
+    const cls   = score >= 8 ? 'score-high' : score >= 6 ? 'score-medium' : 'score-low';
+    // Safe ID: replace all non-alphanumeric chars
+    const pid   = 'p_' + clip.filename.replace(/[^a-zA-Z0-9]/g, '_');
+
+    const card = document.createElement('div');
+    card.className = 'clip-card fade-in';
+
+    // If autoOpen, player will be visible by default
+    const playerClass = autoOpen ? '' : 'd-none';
+    const btnText = autoOpen ? '<i class="fas fa-stop"></i> Stop' : '<i class="fas fa-play"></i> Play';
+
+    card.innerHTML =
+        '<div class="clip-top">' +
+            '<span class="clip-name">' + clip.filename + '</span>' +
+            '<span class="clip-score-badge ' + cls + '">' + score.toFixed(1) + '</span>' +
+        '</div>' +
+        '<div class="clip-meta">' +
+            '<span class="clip-meta-item"><i class="fas fa-clock"></i> ' + (parseFloat(m.duration)||0).toFixed(1) + 's</span>' +
+            '<span class="clip-meta-item"><i class="fas fa-file-video"></i> ' + (clip.size_mb||0) + ' MB</span>' +
+            (clip.has_subtitles ? '<span class="clip-meta-item"><i class="fas fa-closed-captioning"></i> Subtitles</span>' : '') +
+        '</div>' +
+        (m.reason ? '<div class="clip-reason">' + m.reason + '</div>' : '') +
+        '<div class="clip-player ' + playerClass + '" id="' + pid + '">' +
+            '<video controls preload="metadata" ' + (autoOpen ? 'autoplay' : '') + '>' +
+                '<source src="/api/stream/' + clip.filename + '" type="video/mp4">' +
+            '</video>' +
+        '</div>' +
+        '<div class="clip-actions">' +
+            '<button class="btn-play" id="btn_' + pid + '" onclick="playClip(\'' + clip.filename + '\',\'' + pid + '\')">' +
+                btnText +
+            '</button>' +
+            '<a href="/api/download/' + clip.filename + '" class="btn-download" download>' +
+                '<i class="fas fa-download"></i> Download' +
+            '</a>' +
+        '</div>';
+
+    return card;
+}
+
+// ── Play Clip ─────────────────────────────────────────────────
+function autoPlayClip(filename, pid) {
+    const player = document.getElementById(pid);
+    const btn    = document.getElementById('btn_' + pid);
+    if (!player) return;
+
+    // Close all other players first
+    document.querySelectorAll('.clip-player').forEach(p => {
+        if (p.id !== pid) {
+            p.classList.add('d-none');
+            const v = p.querySelector('video');
+            if (v) { v.pause(); v.currentTime = 0; }
+        }
+    });
+    
+    // Remove is-playing class from all cards
+    document.querySelectorAll('.clip-card').forEach(c => {
+        c.classList.remove('is-playing');
+    });
+    
+    document.querySelectorAll('.btn-play').forEach(b => {
+        if (b.id !== 'btn_' + pid) {
+            b.innerHTML = '<i class="fas fa-play"></i> Play';
+        }
+    });
+
+    // Open and play this clip
+    player.classList.remove('d-none');
+    
+    // Add is-playing class to parent card
+    const card = player.closest('.clip-card');
+    if (card) card.classList.add('is-playing');
+    
+    const video = player.querySelector('video');
+    if (video) {
+        video.load();
+        video.play().catch(err => {
+            console.log('Autoplay blocked:', err);
+            // Autoplay might be blocked by browser, that's ok
+        });
+    }
+    if (btn) btn.innerHTML = '<i class="fas fa-stop"></i> Stop';
+}
+
+function playClip(filename, pid) {
+    const player = document.getElementById(pid);
+    const btn    = document.getElementById('btn_' + pid);
+    if (!player) return;
+
+    const isHidden = player.classList.contains('d-none');
+
+    // Close all other players
+    document.querySelectorAll('.clip-player').forEach(p => {
+        if (p.id !== pid) {
+            p.classList.add('d-none');
+            const v = p.querySelector('video');
+            if (v) { v.pause(); v.currentTime = 0; }
+        }
+    });
+    
+    // Remove is-playing class from all cards
+    document.querySelectorAll('.clip-card').forEach(c => {
+        c.classList.remove('is-playing');
+    });
+    
+    document.querySelectorAll('.btn-play').forEach(b => {
+        if (b.id !== 'btn_' + pid) {
+            b.innerHTML = '<i class="fas fa-play"></i> Play';
+        }
+    });
+
+    if (isHidden) {
+        player.classList.remove('d-none');
+        
+        // Add is-playing class to parent card
+        const card = player.closest('.clip-card');
+        if (card) card.classList.add('is-playing');
+        
+        const video = player.querySelector('video');
+        if (video) { video.load(); video.play().catch(() => {}); }
+        if (btn) btn.innerHTML = '<i class="fas fa-stop"></i> Stop';
+    } else {
+        player.classList.add('d-none');
+        const video = player.querySelector('video');
+        if (video) { video.pause(); video.currentTime = 0; }
+        if (btn) btn.innerHTML = '<i class="fas fa-play"></i> Play';
+    }
+}
+
 // ── Results ───────────────────────────────────────────────────
-function showResults(result) {
+function showResults(result, readyClips, videoFile) {
     document.getElementById('infoPanel').classList.add('d-none');
     document.getElementById('progressPanel').classList.add('d-none');
 
     const panel = document.getElementById('resultsPanel');
     panel.classList.remove('d-none');
 
+    // Use result.clips if available, else fall back to ready_clips
+    const clips = (result && result.clips && result.clips.length > 0)
+        ? result.clips
+        : (readyClips || []);
+
+    const count = clips.length;
     document.getElementById('resultsTitle').textContent =
-        `${result.clips_generated} clip${result.clips_generated !== 1 ? 's' : ''} ready`;
+        count + ' clip' + (count !== 1 ? 's' : '') + ' ready';
     document.getElementById('resultsSub').textContent =
-        result.video_title || '';
+        (result && result.video_title) || '';
 
     const list = document.getElementById('clipsList');
     list.innerHTML = '';
 
-    result.clips.forEach((clip, i) => {
-        const m     = clip.moment || {};
-        const score = m.score || 0;
-        const cls   = score >= 8 ? 'score-high' : score >= 6 ? 'score-medium' : 'score-low';
+    // Video download bar
+    if (videoFile) {
+        const vdl = document.createElement('div');
+        vdl.className = 'video-download-bar';
+        vdl.innerHTML =
+            '<div class="video-dl-info">' +
+                '<i class="fas fa-film"></i>' +
+                '<span>' + videoFile + '</span>' +
+            '</div>' +
+            '<a href="/api/download-video/' + videoFile + '" class="btn-outline" download>' +
+                '<i class="fas fa-download"></i> Download Video' +
+            '</a>';
+        list.appendChild(vdl);
+    }
 
-        const card = document.createElement('div');
-        card.className = 'clip-card fade-in';
+    // Clip cards
+    clips.forEach((clip, i) => {
+        const card = buildClipCard(clip);
         card.style.animationDelay = (i * 0.06) + 's';
-        card.innerHTML = `
-            <div class="clip-top">
-                <span class="clip-name">${clip.filename}</span>
-                <span class="clip-score-badge ${cls}">${score.toFixed(1)}</span>
-            </div>
-            <div class="clip-meta">
-                <span class="clip-meta-item">
-                    <i class="fas fa-clock"></i>
-                    ${(m.duration || 0).toFixed(1)}s
-                </span>
-                <span class="clip-meta-item">
-                    <i class="fas fa-file-video"></i>
-                    ${clip.size_mb} MB
-                </span>
-                <span class="clip-meta-item">
-                    <i class="fas fa-hashtag"></i>
-                    Clip ${i + 1}
-                </span>
-            </div>
-            ${m.reason ? `<div class="clip-reason">${m.reason}</div>` : ''}
-            <div class="clip-actions">
-                <a href="/api/download/${clip.filename}" class="btn-download" download>
-                    <i class="fas fa-download"></i> Download
-                </a>
-            </div>
-        `;
         list.appendChild(card);
     });
 }
@@ -330,35 +554,32 @@ async function checkSystem() {
         renderSysModal(data);
     } catch (err) {
         document.getElementById('sysModalBody').innerHTML =
-            `<div class="sys-item fail">
-                <i class="fas fa-xmark sys-icon"></i>
-                <div class="sys-text">
-                    <strong>Connection Error</strong>
-                    <span>${err.message}</span>
-                </div>
-            </div>`;
+            '<div class="sys-item fail">' +
+                '<i class="fas fa-xmark sys-icon"></i>' +
+                '<div class="sys-text"><strong>Connection Error</strong><span>' + err.message + '</span></div>' +
+            '</div>';
     }
 }
 
 function renderSysModal(data) {
     const items = [
         {
-            ok:    data.ffmpeg_ok,
-            label: 'FFmpeg',
+            ok:       data.ffmpeg_ok,
+            label:    'FFmpeg',
             ok_msg:   'Installed and working',
             fail_msg: 'Not found — run: brew install ffmpeg',
         },
         {
-            ok:    data.dependencies_ok,
-            label: 'Python Dependencies',
+            ok:       data.dependencies_ok,
+            label:    'Python Dependencies',
             ok_msg:   'All packages installed',
             fail_msg: 'Missing packages — run: pip install -r requirements.txt',
         },
         {
-            ok:    data.ollama_models.length > 0,
-            warn:  data.ollama_models.length > 0 && !data.recommended_model,
-            label: 'AI Model',
-            ok_msg:   `${data.ollama_models.join(', ')}`,
+            ok:       data.ollama_models && data.ollama_models.length > 0,
+            warn:     data.ollama_models && data.ollama_models.length > 0 && !data.recommended_model,
+            label:    'AI Model',
+            ok_msg:   data.ollama_models ? data.ollama_models.join(', ') : '',
             warn_msg: 'Running but recommended model missing — run: ollama pull llama3.2:3b',
             fail_msg: 'No models — run: ollama pull llama3.2:3b',
         },
@@ -367,20 +588,16 @@ function renderSysModal(data) {
     const html = items.map(item => {
         let cls, icon, msg;
         if (item.ok && !item.warn) {
-            cls = 'ok';   icon = 'fa-circle-check'; msg = item.ok_msg;
+            cls = 'ok';   icon = 'fa-circle-check';        msg = item.ok_msg;
         } else if (item.warn) {
             cls = 'warn'; icon = 'fa-triangle-exclamation'; msg = item.warn_msg;
         } else {
-            cls = 'fail'; icon = 'fa-xmark'; msg = item.fail_msg;
+            cls = 'fail'; icon = 'fa-xmark';               msg = item.fail_msg;
         }
-        return `
-            <div class="sys-item ${cls}">
-                <i class="fas ${icon} sys-icon"></i>
-                <div class="sys-text">
-                    <strong>${item.label}</strong>
-                    <span>${msg}</span>
-                </div>
-            </div>`;
+        return '<div class="sys-item ' + cls + '">' +
+            '<i class="fas ' + icon + ' sys-icon"></i>' +
+            '<div class="sys-text"><strong>' + item.label + '</strong><span>' + msg + '</span></div>' +
+            '</div>';
     }).join('');
 
     document.getElementById('sysModalBody').innerHTML = html;
@@ -403,7 +620,8 @@ function setProcessing(on) {
         : '<i class="fas fa-wand-magic-sparkles"></i> Generate Viral Clips';
 }
 
-function showStatus(msg, type = 'info') {
+function showStatus(msg, type) {
+    type = type || 'info';
     const bar = document.getElementById('statusBar');
     bar.className = 'status-bar' + (type === 'error' ? ' is-error' : type === 'success' ? ' is-success' : '');
     document.getElementById('statusBarMsg').textContent = msg;

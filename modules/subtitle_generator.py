@@ -41,7 +41,10 @@ class SubtitleGenerator:
                      output_name: Optional[str] = None, vertical_format: bool = True,
                      clip_start_time: Optional[float] = None, style_template: str = "Classic",
                      language: str = "en") -> str:
-        """Fast subtitle generation using FFmpeg subtitles filter"""
+        """Subtitle generation using Pillow overlay (no libass required)"""
+        import subprocess
+        from PIL import Image, ImageDraw, ImageFont
+
         video_path = Path(video_path)
         if not video_path.exists():
             raise FileNotFoundError(f"Video file not found: {video_path}")
@@ -53,236 +56,212 @@ class SubtitleGenerator:
 
         output_path = self.output_dir / output_filename
 
+        # Find FFmpeg binary
+        ffmpeg_bin = None
+        for candidate in ['ffmpeg',
+                           '/usr/local/opt/ffmpeg/bin/ffmpeg',
+                           '/opt/homebrew/bin/ffmpeg',
+                           '/usr/bin/ffmpeg']:
+            try:
+                subprocess.run([candidate, '-version'], capture_output=True, timeout=3)
+                ffmpeg_bin = candidate
+                break
+            except FileNotFoundError:
+                continue
+        if not ffmpeg_bin:
+            raise Exception("FFmpeg not found")
+
         try:
-            # Reuse cached probe metadata so each clip render does not reprobe the file.
             video_info = get_video_info(str(video_path))
-            duration = float(video_info.get('duration', 0.0))
+            duration    = float(video_info.get('duration', 0.0))
             video_width = int(video_info.get('width', 1080))
-            video_height = int(video_info.get('height', 1920))
-            
-            # Get subtitle style from template
+            video_height= int(video_info.get('height', 1920))
+            fps         = float(video_info.get('fps', 25.0))
+
+            # Get style settings
             if style_template in SUBTITLE_TEMPLATES:
-                template = SUBTITLE_TEMPLATES[style_template]
-                style_settings = template['vertical'] if vertical_format else template['horizontal']
+                template      = SUBTITLE_TEMPLATES[style_template]
+                style_settings= template['vertical'] if vertical_format else template['horizontal']
             else:
-                # Fallback to default styles
-                style = VERTICAL_SUBTITLE_STYLE if vertical_format else SUBTITLE_STYLE
-                style_settings = {
-                    'fontsize': style['fontsize'],
-                    'color': 'white' if style['color'] == 'white' else 'black',
-                    'stroke_color': 'black' if style['stroke_color'] == 'black' else 'white',
-                    'stroke_width': style['stroke_width'],
-                    'position': style['position'][1] if isinstance(style['position'], tuple) else style['position']
+                style_settings= {
+                    'fontsize': 100, 'color': (255,255,255),
+                    'stroke_color': (0,0,0), 'stroke_width': 5,
+                    'position': 0.7, 'max_words': 2
                 }
-            
-            # If clip_start_time is provided, use it as the offset
-            if clip_start_time is not None:
-                video_offset = clip_start_time
-            else:
-                video_offset = start_time
-            
-            # Get words for the entire clip duration
+
+            video_offset = clip_start_time if clip_start_time is not None else start_time
+
             words = self.transcriber.get_words_in_range(
-                transcript, 
-                video_offset, 
-                video_offset + duration
+                transcript, video_offset, video_offset + duration
             )
-            
-            # Use transcript's detected language if available
             actual_language = transcript.get('language', language)
-            
-            # Group words intelligently
-            max_words = style_settings.get('max_words', 3)
+            max_words   = style_settings.get('max_words', 2)
             word_groups = self._group_words(words, max_words, actual_language)
 
-            # Optional Submagic-like smart emojis
             if style_settings.get('smart_emojis', False):
-                emoji_density = float(style_settings.get('emoji_density', 0.4))
                 word_groups = self._add_smart_emojis(
-                    word_groups,
-                    language=actual_language,
-                    density=emoji_density,
+                    word_groups, language=actual_language,
+                    density=float(style_settings.get('emoji_density', 0.4))
                 )
-            
-            # Create subtitle file in ASS format
-            ass_file = self._create_ass_file(word_groups, style_settings, video_offset,
-                                             video_width=video_width, video_height=video_height)
-            
-            # Use FFmpeg with subtitles filter
-            input_stream = ffmpeg.input(str(video_path))
-            
-            # Split into video and audio streams
-            video = input_stream.video
-            audio = input_stream.audio
-            
-            # Apply subtitles filter only to video stream
-            video = video.filter('ass', ass_file)
-            
-            # Output with both video and audio streams
-            stream = ffmpeg.output(
-                video,
-                audio,
-                str(output_path),
-                vcodec='h264',  # Use h264 for better compatibility
-                acodec='copy',  # Copy audio without re-encoding (faster)
-                preset='veryfast',  # Much faster encoding
-                crf=23,
-                movflags='faststart'  # For better streaming
+
+            overlay_path = self._render_subtitle_overlay(
+                word_groups, style_settings, video_width, video_height,
+                duration, fps, video_offset, ffmpeg_bin
             )
-            
-            # Run FFmpeg
-            ffmpeg.run(stream, overwrite_output=True, quiet=True)
-            
-            # Clean up temporary file
-            os.unlink(ass_file)
-            
+
+            # Overlay subtitle video on top of clip
+            # Use colorkey to make black transparent, then overlay
+            cmd = [
+                ffmpeg_bin, '-y',
+                '-i', str(video_path),
+                '-i', overlay_path,
+                '-filter_complex',
+                '[1:v]colorkey=0x000000:0.01:0.1[ck];[0:v][ck]overlay=0:0[v]',
+                '-map', '[v]',
+                '-map', '0:a',
+                '-c:v', 'libx264',
+                '-c:a', 'copy',
+                '-preset', 'medium',
+                '-crf', '20',
+                str(output_path)
+            ]
+            result = subprocess.run(cmd, capture_output=True, text=True)
+            os.unlink(overlay_path)
+
+            if result.returncode != 0:
+                raise Exception(f"FFmpeg overlay failed: {result.stderr[-300:]}")
+
             return str(output_path)
-            
+
         except Exception as e:
-            # Clean up on error
-            if 'ass_file' in locals() and os.path.exists(ass_file):
-                os.unlink(ass_file)
             raise Exception(f"Error adding subtitles: {str(e)}")
-    
-    def _create_ass_file(self, word_groups: List[Dict], style_settings: Dict, video_offset: float,
-                         video_width: int = 1080, video_height: int = 1920) -> str:
-        """Create ASS subtitle file with styling"""
-        # Create temporary ASS file
-        temp_file = tempfile.NamedTemporaryFile(mode='w', suffix='.ass', delete=False, encoding='utf-8')
 
-        # With PlayResY matching the video, font sizes are in video pixels directly.
-        # Scale proportionally if video isn't 1920px tall.
-        fontsize = max(10, int(style_settings['fontsize'] * video_height / 1920))
-        primary_color = self._color_to_ass(style_settings['color'])
-        outline_color = self._color_to_ass(style_settings['stroke_color'])
-        # Scale outline width proportionally to font size
-        outline_width = max(1, int(style_settings['stroke_width'] * 0.3))
+    def _render_subtitle_overlay(self, word_groups: List[Dict], style_settings: Dict,
+                                  width: int, height: int, duration: float, fps: float,
+                                  video_offset: float, ffmpeg_bin: str) -> str:
+        """Render high-quality subtitle text onto transparent frames with improved rendering."""
+        import subprocess, tempfile, struct, zlib
+        from PIL import Image, ImageDraw, ImageFont
 
-        # Proportional margins based on resolution
-        margin_lr = max(10, int(video_width * 0.03))   # 3% of width
-        min_margin_v = int(video_height * 0.05)          # 5% of height
+        total_frames = max(1, int(duration * fps))
+        fontsize     = int(style_settings.get('fontsize', 100) * height / 1920)
+        text_color   = style_settings.get('color', (255, 255, 255))
+        stroke_color = style_settings.get('stroke_color', (0, 0, 0))
+        stroke_width = max(1, int(style_settings.get('stroke_width', 5) * height / 1920))
+        y_pos        = float(style_settings.get('position', 0.7))
 
-        # Position: 2 = bottom center, 8 = top center, 5 = middle center
-        # y_pos is a ratio (0=top, 1=bottom); margin_v is in PlayRes pixels
-        y_pos = style_settings['position']
-        if y_pos < 0.3:  # Top
-            alignment = 8
-            margin_v = max(min_margin_v, int(y_pos * video_height))
-        elif y_pos >= 0.6:  # Bottom
-            alignment = 2
-            margin_v = max(min_margin_v, int((1 - y_pos) * video_height))
-        else:  # Middle
-            alignment = 5
-            margin_v = max(min_margin_v, int(video_height * 0.1))
-
-        # Write ASS header
-        temp_file.write("[Script Info]\n")
-        temp_file.write("Title: Generated Subtitles\n")
-        temp_file.write("ScriptType: v4.00+\n")
-        temp_file.write("Collisions: Normal\n")
-        temp_file.write("PlayDepth: 0\n")
-        temp_file.write("Timer: 100.0000\n")
-        temp_file.write(f"PlayResX: {video_width}\n")
-        temp_file.write(f"PlayResY: {video_height}\n")
-        temp_file.write("WrapStyle: 1\n\n")
-
-        temp_file.write("[V4+ Styles]\n")
-        temp_file.write("Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, ")
-        temp_file.write("OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ")
-        temp_file.write("ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, ")
-        temp_file.write("Alignment, MarginL, MarginR, MarginV, Encoding\n")
-
-        # Bold font for better visibility
-        font_name = style_settings.get('font', 'Arial')
-        temp_file.write(f"Style: Default,{font_name},{fontsize},{primary_color},{primary_color},")
-        temp_file.write(f"{outline_color},&H00000000,-1,0,0,0,100,100,0,0,1,{outline_width},0,")
-        temp_file.write(f"{alignment},{margin_lr},{margin_lr},{margin_v},1\n\n")
+        # Try to load a high-quality bold font
+        font = None
+        font_paths = [
+            # macOS fonts
+            '/System/Library/Fonts/Supplemental/Arial Bold.ttf',
+            '/System/Library/Fonts/Supplemental/Arial.ttf',
+            '/Library/Fonts/Arial Bold.ttf',
+            '/Library/Fonts/Arial.ttf',
+            # Common system fonts
+            '/System/Library/Fonts/Helvetica.ttc',
+            '/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf',
+            '/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf',
+            # Windows fonts (if available)
+            'C:\\Windows\\Fonts\\arialbd.ttf',
+            'C:\\Windows\\Fonts\\arial.ttf',
+        ]
         
-        temp_file.write("[Events]\n")
-        temp_file.write("Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n")
-        
-        # Write subtitle events
-        for group in word_groups:
-            start_time = group['start'] - video_offset
-            end_time = group['end'] - video_offset
-            
-            # Skip if outside clip bounds
-            if start_time < 0 or end_time < 0:
+        for font_path in font_paths:
+            try:
+                font = ImageFont.truetype(font_path, fontsize)
+                print(f"   ✓ Using font: {font_path}")
+                break
+            except Exception:
                 continue
-                
-            start_str = self._seconds_to_ass_time(start_time)
-            end_str = self._seconds_to_ass_time(end_time)
-            text = self._format_ass_text(group['text'])
-
-
-            temp_file.write(f"Dialogue: 0,{start_str},{end_str},Default,,0,0,0,,{text}\n")
         
-        temp_file.close()
-        return temp_file.name
-    
-    def _color_to_ass(self, color) -> str:
-        """Convert color to ASS format (&HAABBGGRR)"""
-        if isinstance(color, str):
-            if color == 'white':
-                return "&H00FFFFFF"
-            elif color == 'black':
-                return "&H00000000"
-            elif color == 'yellow':
-                return "&H0000FFFF"
-            elif color == 'cyan':
-                return "&H00FFFF00"
-            else:
-                return "&H00FFFFFF"
-        elif isinstance(color, tuple) and len(color) == 3:
-            # Convert RGB to BGR and format as ASS color
-            r, g, b = color
-            return f"&H00{b:02X}{g:02X}{r:02X}"
-        else:
-            return "&H00FFFFFF"
+        if font is None:
+            print("   ⚠️  No TrueType font found, using default font")
+            font = ImageFont.load_default()
 
-    def _sanitize_ass_text(self, text: str) -> str:
-        """Remove ASS control characters and normalize spaces."""
-        sanitized = text.replace('\\', '')
-        sanitized = sanitized.replace('{', '(').replace('}', ')')
-        return ' '.join(sanitized.split())
+        # Build frame index → text mapping
+        frame_text = {}
+        for group in word_groups:
+            g_start = group['start'] - video_offset
+            g_end   = group['end']   - video_offset
+            f_start = max(0, int(g_start * fps))
+            f_end   = min(total_frames, int(g_end * fps) + 1)
+            for f in range(f_start, f_end):
+                frame_text[f] = group['text']
 
-    def _normalize_emoji_key(self, text: str) -> str:
-        """Normalize emoji variants (variation selectors, skin tones, ZWJ)."""
-        # Strip common variation selector and zero-width joiner
-        return text.replace('\ufe0f', '').replace('\u200d', '')
+        # Write frames as PNG sequence to a temp dir
+        tmp_dir = tempfile.mkdtemp()
+        try:
+            for frame_idx in range(total_frames):
+                # Use RGB with black background (will be keyed out)
+                img = Image.new('RGB', (width, height), (0, 0, 0))  # Black background
+                text = frame_text.get(frame_idx)
+                
+                if text:
+                    # Create a high-quality drawing context
+                    draw = ImageDraw.Draw(img)
+                    
+                    # Measure text with better accuracy
+                    try:
+                        bbox = draw.textbbox((0, 0), text, font=font)
+                        tw = bbox[2] - bbox[0]
+                        th = bbox[3] - bbox[1]
+                    except AttributeError:
+                        tw, th = draw.textsize(text, font=font)
 
-    def _to_ass_symbol(self, token: str) -> str:
-        """Convert an emoji token into an ASS-safe symbol token with optional font override."""
-        normalized = self._normalize_emoji_key(token.strip())
+                    # Center horizontally, position vertically based on y_pos
+                    x = (width - tw) // 2
+                    y = int(height * y_pos) - th // 2
 
-        if normalized in self.EMOJI_ASS_FALLBACKS:
-            symbol, font_name = self.EMOJI_ASS_FALLBACKS[normalized]
-            if font_name:
-                return rf"{{\fn{font_name}}}{symbol}{{\r}}"
-            return symbol
+                    # Draw stroke with better quality (multiple passes for smoother edges)
+                    if stroke_width > 0:
+                        # Use more passes for thicker strokes
+                        passes = max(stroke_width, 3)
+                        for offset in range(-passes, passes + 1):
+                            for offset_y in range(-passes, passes + 1):
+                                if offset != 0 or offset_y != 0:
+                                    # Calculate distance for smooth falloff
+                                    distance = (offset**2 + offset_y**2) ** 0.5
+                                    if distance <= stroke_width:
+                                        draw.text((x + offset, y + offset_y), text, 
+                                                font=font, fill=stroke_color)
+                    
+                    # Draw main text on top
+                    draw.text((x, y), text, font=font, fill=text_color)
 
-        return token
+                # Save as PNG
+                frame_path = os.path.join(tmp_dir, f'frame_{frame_idx:06d}.png')
+                img.save(frame_path, 'PNG')
 
-    def _format_ass_text(self, text: str) -> str:
-        """Sanitize subtitle text and translate unsupported emojis to renderable symbols."""
-        sanitized = self._sanitize_ass_text(text)
-        if not sanitized:
-            return sanitized
+            # Encode PNG sequence to video with alpha channel
+            overlay_file = tempfile.NamedTemporaryFile(suffix='_overlay.mp4', delete=False)
+            overlay_file.close()
 
-        tokens = sanitized.split()
-        converted_tokens = [self._to_ass_symbol(token) for token in tokens]
-        return ' '.join(converted_tokens)
-    
-    def _seconds_to_ass_time(self, seconds: float) -> str:
-        """Convert seconds to ASS time format (h:mm:ss.cc)"""
-        hours = int(seconds // 3600)
-        minutes = int((seconds % 3600) // 60)
-        secs = int(seconds % 60)
-        centisecs = int((seconds % 1) * 100)
-        return f"{hours}:{minutes:02d}:{secs:02d}.{centisecs:02d}"
+            # Use higher quality encoding for subtitles
+            cmd = [
+                ffmpeg_bin, '-y',
+                '-framerate', str(fps),
+                '-i', os.path.join(tmp_dir, 'frame_%06d.png'),
+                '-c:v', 'libx264',
+                '-preset', 'slow',  # Better quality
+                '-crf', '15',  # Higher quality
+                '-pix_fmt', 'yuv420p',
+                '-vf', 'format=yuv420p',  # Ensure compatibility
+                overlay_file.name
+            ]
+            result = subprocess.run(cmd, capture_output=True, text=True)
+            if result.returncode != 0:
+                raise Exception(f"Overlay encode failed: {result.stderr[-200:]}")
+
+            return overlay_file.name
+
+        finally:
+            # Clean up PNG frames
+            import shutil
+            shutil.rmtree(tmp_dir, ignore_errors=True)
     
     def _group_words(self, words: List[Dict], max_words: int = 3, language: str = "en") -> List[Dict]:
-        """Group words intelligently for better readability"""
+        """Enhanced word grouping for better readability and natural phrasing"""
         if not words:
             return []
         
@@ -300,6 +279,8 @@ class SubtitleGenerator:
                 'ont', 'avons', 'avez', "j'ai", "c'est", "n'est", "qu'est",
                 'd\'un', 'd\'une', 'l\'un', 'l\'une', 'jusqu\'à', 'qu\'il', 'qu\'elle'
             }
+            # Words that should end a phrase
+            phrase_enders = {'.', '!', '?', ',', ';'}
         else:
             # English short words
             short_words = {
@@ -309,8 +290,12 @@ class SubtitleGenerator:
                 'could', 'should', 'may', 'might', 'can', "can't", "don't",
                 "won't", "isn't", "aren't", "wasn't", "weren't", "i'm", "you're",
                 "he's", "she's", "it's", "we're", "they're", "i've", "you've",
-                "we've", "they've", "i'll", "you'll", "he'll", "she'll", "we'll"
+                "we've", "they've", "i'll", "you'll", "he'll", "she'll", "we'll",
+                'my', 'your', 'his', 'her', 'its', 'our', 'their', 'this', 'that',
+                'these', 'those', 'so', 'if', 'as', 'by', 'up', 'out', 'just'
             }
+            # Words that should end a phrase
+            phrase_enders = {'.', '!', '?', ',', ';'}
         
         # Pre-merge apostrophe fragments (e.g. "l'" + "homme" → "l'homme")
         merged_words = []
@@ -345,42 +330,66 @@ class SubtitleGenerator:
         current_end = None
 
         for i, word in enumerate(words):
-            word_text = word['word'].strip().lower()
+            word_text = word['word'].strip()
+            word_lower = word_text.lower()
+            
+            # Remove punctuation for comparison but keep it in display
+            word_clean = re.sub(r'[^\w\s\']', '', word_lower)
 
             # Start a new group if needed
             if current_start is None:
                 current_start = word['start']
 
             # Clean word text - remove backslashes and extra spaces
-            clean_word = word['word'].strip().replace('\\', '')
+            clean_word = word_text.replace('\\', '')
 
             current_group.append(clean_word)
             current_end = word['end']
 
             # Decide if we should continue grouping
             should_continue = False
+            
+            # Check for natural phrase breaks
+            has_punctuation = any(p in word_text for p in phrase_enders)
 
             # Check if current word is a short word that should stay with next
-            if i < len(words) - 1:
+            if i < len(words) - 1 and not has_punctuation:
                 next_word = words[i + 1]
+                next_word_lower = next_word['word'].strip().lower()
+                next_word_clean = re.sub(r'[^\w\s\']', '', next_word_lower)
                 time_gap = next_word['start'] - word['end']
 
+                # Calculate total length if we add next word
+                potential_text = ' '.join(current_group + [next_word['word'].strip()])
+                potential_length = len(potential_text)
+
                 # Continue if:
-                # 1. Current word is a short word
-                # 2. Time gap is small (less than 0.3 seconds)
-                # 3. Current group has less than max_words
-                # 4. Total character count would be under 30
-                if (word_text in short_words and time_gap < 0.3 and
-                    len(current_group) < max_words):
-                    should_continue = True
-                elif (len(current_group) < max_words and time_gap < 0.2 and
-                      len(' '.join(current_group + [next_word['word']])) < 30):
-                    should_continue = True
+                # 1. Current word is a short word AND time gap is small
+                # 2. OR current group is small AND next word would create natural phrase
+                # 3. AND we haven't exceeded max_words
+                # 4. AND total character count is reasonable
+                if len(current_group) < max_words:
+                    # Short word should stay with next
+                    if word_clean in short_words and time_gap < 0.35:
+                        should_continue = True
+                    # Next word is short, keep together
+                    elif next_word_clean in short_words and time_gap < 0.3:
+                        should_continue = True
+                    # Small gap and reasonable length
+                    elif time_gap < 0.25 and potential_length < 35:
+                        should_continue = True
+                    # Very small gap, definitely keep together
+                    elif time_gap < 0.15 and potential_length < 40:
+                        should_continue = True
             
             # Create group if we shouldn't continue or it's the last word
             if not should_continue or i == len(words) - 1:
+                final_text = ' '.join(current_group)
+                # Clean up extra spaces and formatting
+                final_text = re.sub(r'\s+', ' ', final_text).strip()
+                
                 groups.append({
-                    'text': ' '.join(current_group),
+                    'text': final_text,
                     'start': current_start,
                     'end': current_end
                 })

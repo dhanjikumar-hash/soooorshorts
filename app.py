@@ -6,6 +6,7 @@ Complete interface with all options
 
 import os
 import json
+import re
 import threading
 import time
 from pathlib import Path
@@ -35,23 +36,34 @@ processing_lock = threading.Lock()
 
 class ProcessingStatus:
     def __init__(self, job_id):
-        self.job_id = job_id
-        self.status = "starting"
-        self.progress = 0
-        self.message = "Initializing..."
-        self.error = None
-        self.result = None
-        self.start_time = datetime.now()
+        self.job_id       = job_id
+        self.status       = "starting"
+        self.progress     = 0
+        self.message      = "Initializing..."
+        self.error        = None
+        self.result       = None
+        self.start_time   = datetime.now()
+        # Live data updated during processing
+        self.ready_clips  = []   # clips done so far (streaming)
+        self.all_moments  = []   # all analyzed moments with scores
+        self.video_file   = None # downloaded video path
 
-def update_status(job_id, status=None, progress=None, message=None, error=None, result=None):
+def update_status(job_id, status=None, progress=None, message=None,
+                  error=None, result=None,
+                  ready_clip=None, all_moments=None, video_file=None):
     """Update processing status"""
     with processing_lock:
-        if job_id in processing_status:
-            if status: processing_status[job_id].status = status
-            if progress is not None: processing_status[job_id].progress = progress
-            if message: processing_status[job_id].message = message
-            if error: processing_status[job_id].error = error
-            if result: processing_status[job_id].result = result
+        if job_id not in processing_status:
+            return
+        s = processing_status[job_id]
+        if status      is not None: s.status   = status
+        if progress    is not None: s.progress = progress
+        if message     is not None: s.message  = message
+        if error       is not None: s.error    = error
+        if result      is not None: s.result   = result
+        if video_file  is not None: s.video_file = video_file
+        if all_moments is not None: s.all_moments = all_moments
+        if ready_clip  is not None: s.ready_clips.append(ready_clip)
 
 @app.route('/')
 def index():
@@ -76,10 +88,14 @@ def system_check():
             from config import OLLAMA_HOST
             client = ollama.Client(host=OLLAMA_HOST)
             model_list = client.list()
-            raw = model_list.get('models', []) if isinstance(model_list, dict) else getattr(model_list, 'models', [])
+            # Newer ollama library returns ListResponse object with .models list
+            # Each item is a Model object with .model attribute (not .name)
+            raw = getattr(model_list, 'models', None) or model_list.get('models', [])
             for m in raw:
-                # Handle both dict and object responses
-                name = m.get('name') if isinstance(m, dict) else getattr(m, 'name', None)
+                if isinstance(m, dict):
+                    name = m.get('name') or m.get('model')
+                else:
+                    name = getattr(m, 'model', None) or getattr(m, 'name', None)
                 if name:
                     models.append(name)
         except Exception as e:
@@ -87,11 +103,19 @@ def system_check():
         
         # Check FFmpeg
         ffmpeg_ok = False
-        try:
-            subprocess.run(['ffmpeg', '-version'], capture_output=True, timeout=5)
-            ffmpeg_ok = True
-        except:
-            pass
+        ffmpeg_paths = [
+            'ffmpeg',
+            '/usr/local/opt/ffmpeg/bin/ffmpeg',
+            '/opt/homebrew/bin/ffmpeg',
+            '/usr/bin/ffmpeg',
+        ]
+        for ffmpeg_path in ffmpeg_paths:
+            try:
+                subprocess.run([ffmpeg_path, '-version'], capture_output=True, timeout=5)
+                ffmpeg_ok = True
+                break
+            except Exception:
+                continue
         
         return jsonify({
             'dependencies_ok': deps_ok,
@@ -157,6 +181,9 @@ def process_video_background(job_id, data):
             }
         else:
             raise ValueError("Please provide a valid YouTube URL or file path")
+
+        # Store video file path for UI download
+        update_status(job_id, video_file=str(video_path))
         
         update_status(job_id, "transcribing", 25, "Transcribing audio with Whisper...")
         
@@ -166,72 +193,128 @@ def process_video_background(job_id, data):
         
         update_status(job_id, "analyzing", 50, f"Analyzing content for viral moments using {ai_provider}...")
         
-        # Analyze for viral moments
+        # Sequential processing: find → extract → subtitle → repeat
         analyzer = ViralMomentAnalyzer(provider=ai_provider)
-        viral_moments = analyzer.analyze_transcript(transcript)
-        
-        if not viral_moments:
-            update_status(job_id, "error", 0, error="No viral moments found. Try a different video or lower the minimum score.")
-            return
-        
-        # Filter by minimum score
-        high_scoring_moments = [m for m in viral_moments if m['score'] >= min_score]
-        
-        if not high_scoring_moments:
-            high_scoring_moments = viral_moments[:min(3, len(viral_moments))]
-        
-        selected_moments = select_moments(high_scoring_moments, num_clips)
-        
-        update_status(job_id, "extracting", 70, f"Extracting {len(selected_moments)} clips in parallel...")
-        
-        # Extract clips
         processor = VideoProcessor()
-        refined_moments = analyzer.refine_moments(selected_moments, transcript)
-        validated_moments = processor.validate_timestamps(video_path, refined_moments)
+        generator = SubtitleGenerator()
         
-        # Use parallel extraction for faster processing
-        def progress_callback(completed, total):
-            progress = 70 + (completed / total) * 15  # 70-85% progress range
-            update_status(job_id, "extracting", progress, f"Extracted {completed}/{total} clips")
+        final_clips = []
+        validated_moments = []
+        clip_counter = 0
         
-        clip_paths = processor.extract_multiple_clips_parallel(
-            video_path,
-            validated_moments,
-            f"viral_clip_{job_id[:8]}",
-            progress_callback
+        def on_moment_found(moment):
+            """Called when a viral moment is found - process it immediately"""
+            nonlocal clip_counter
+            
+            # Check if we already have enough clips
+            if clip_counter >= num_clips:
+                return
+            
+            # Check minimum score
+            if moment['score'] < min_score:
+                update_status(job_id, "analyzing", 50 + (clip_counter * 5), 
+                            f"Skipping clip (score {moment['score']:.1f} < {min_score})")
+                return
+            
+            clip_counter += 1
+            update_status(job_id, "processing", 50 + (clip_counter * 5), 
+                        f"🎯 Viral Moment #{clip_counter} Found! (score: {moment['score']:.1f})")
+            
+            try:
+                # Step 1: Refine moment boundaries
+                refined = analyzer.refine_moments([moment], transcript)
+                validated = processor.validate_timestamps(video_path, refined)
+                
+                if not validated:
+                    return
+                
+                m = validated[0]
+                validated_moments.append(m)
+                
+                # Step 2: Extract clip
+                output_name = f"viral_clip_{job_id[:8]}_{clip_counter}_score_{m['score']:.1f}"
+                update_status(job_id, "extracting", 50 + (clip_counter * 5), 
+                            f"✂️ Extracting clip #{clip_counter}...")
+                
+                clip_path = processor.extract_clip(
+                    video_path, 
+                    m['start'], 
+                    m['end'],
+                    output_name,
+                    vertical_format=(output_format == 'vertical')
+                )
+                
+                # Save metadata
+                metadata_path = Path(clip_path).with_suffix('.json')
+                with open(metadata_path, 'w') as f:
+                    json.dump({
+                        'original_video': str(video_path),
+                        'start_time': m['start'],
+                        'end_time': m['end'],
+                        'duration': m['duration'],
+                        'score': m['score'],
+                        'reason': m['reason'],
+                        'original_start': m.get('original_start', m['start']),
+                        'original_end': m.get('original_end', m['end']),
+                    }, f, indent=2)
+                
+                # Step 3: Add subtitles (if enabled)
+                if add_subtitles:
+                    update_status(job_id, "subtitles", 50 + (clip_counter * 5), 
+                                f"🎨 Adding subtitles to clip #{clip_counter}...")
+                    
+                    final_path = generator.add_subtitles(
+                        clip_path,
+                        transcript,
+                        m.get('original_start', m['start']),
+                        m.get('original_end', m['end']),
+                        output_name,
+                        vertical_format=(output_format == 'vertical'),
+                        clip_start_time=m['start'],
+                        style_template=subtitle_style,
+                        language=transcript.get('language', 'en')
+                    )
+                    final_clips.append(final_path)
+                else:
+                    final_clips.append(clip_path)
+                
+                # Push ready clip to UI immediately
+                update_status(job_id, ready_clip={
+                    'filename': Path(final_clips[-1]).name,
+                    'size_mb': round(Path(final_clips[-1]).stat().st_size / (1024*1024), 2),
+                    'moment': m,
+                    'has_subtitles': add_subtitles,
+                })
+                
+                update_status(job_id, "processing", 50 + (clip_counter * 5), 
+                            f"✨ Clip #{clip_counter} complete! Moving to next...")
+                
+            except Exception as e:
+                update_status(job_id, "processing", 50 + (clip_counter * 5), 
+                            f"⚠️ Error processing clip #{clip_counter}: {e}")
+        
+        # Run analysis with sequential processing callback
+        viral_moments = analyzer.analyze_transcript(
+            transcript,
+            on_moment_found=on_moment_found
         )
         
-        final_clips = clip_paths
+        # Push all moments to UI
+        update_status(job_id, all_moments=[
+            {'start': m['start'], 'end': m['end'],
+             'score': m['score'], 'reason': m.get('reason',''),
+             'duration': m['duration']}
+            for m in viral_moments
+        ])
         
-        if add_subtitles and clip_paths:
-            update_status(job_id, "subtitles", 85, "Adding animated subtitles in parallel...")
-            
-            # Prepare metadata for parallel processing
-            metadata_list = []
-            for clip_path in clip_paths:
-                try:
-                    metadata_path = Path(clip_path).with_suffix('.json')
-                    with open(metadata_path, 'r') as f:
-                        metadata = json.load(f)
-                    metadata_list.append(metadata)
-                except Exception as e:
-                    print(f"Warning: Could not load metadata for {clip_path}: {e}")
-                    metadata_list.append({})
-            
-            # Use parallel subtitle processing
-            def subtitle_progress_callback(completed, total):
-                progress = 85 + (completed / total) * 10  # 85-95% progress range
-                update_status(job_id, "subtitles", progress, f"Added subtitles to {completed}/{total} clips")
-            
-            final_clips = SubtitleGenerator.process_clip_subtitles_batch(
-                clip_paths,
-                transcript,
-                metadata_list,
-                subtitle_style,
-                subtitle_progress_callback
-            )
-        else:
-            final_clips = clip_paths
+        if not final_clips:
+            if viral_moments:
+                update_status(job_id, "error", 0, 
+                            error=f"No clips met the criteria (min score: {min_score}, max clips: {num_clips})")
+            else:
+                update_status(job_id, "error", 0, 
+                            error="No viral moments found. Try a different video or lower the minimum score.")
+            return
         
         # Create summary report
         summary_path = create_summary_report(video_metadata, validated_moments, final_clips)
@@ -257,11 +340,23 @@ def process_video_background(job_id, data):
         }
         
         for i, clip_path in enumerate(final_clips):
+            try:
+                size_mb = round(Path(clip_path).stat().st_size / (1024*1024), 2)
+            except Exception:
+                size_mb = 0
+            m = validated_moments[i] if i < len(validated_moments) else {}
             clip_info = {
                 'filename': Path(clip_path).name,
-                'path': str(clip_path),
-                'size_mb': round(Path(clip_path).stat().st_size / (1024*1024), 2),
-                'moment': validated_moments[i] if i < len(validated_moments) else {}
+                'path':     str(clip_path),
+                'size_mb':  size_mb,
+                'moment': {
+                    'score':    m.get('score', 0),
+                    'duration': m.get('duration', 0),
+                    'reason':   m.get('reason', ''),
+                    'start':    m.get('start', 0),
+                    'end':      m.get('end', 0),
+                },
+                'has_subtitles': add_subtitles,
             }
             result['clips'].append(clip_info)
         
@@ -276,16 +371,18 @@ def get_status(job_id):
     with processing_lock:
         if job_id not in processing_status:
             return jsonify({'error': 'Job not found'}), 404
-        
-        status = processing_status[job_id]
+        s = processing_status[job_id]
         return jsonify({
-            'job_id': job_id,
-            'status': status.status,
-            'progress': status.progress,
-            'message': status.message,
-            'error': status.error,
-            'result': status.result,
-            'elapsed_time': str(datetime.now() - status.start_time).split('.')[0]
+            'job_id':       job_id,
+            'status':       s.status,
+            'progress':     s.progress,
+            'message':      s.message,
+            'error':        s.error,
+            'result':       s.result,
+            'elapsed_time': str(datetime.now() - s.start_time).split('.')[0],
+            'ready_clips':  s.ready_clips,
+            'all_moments':  s.all_moments,
+            'video_file':   Path(s.video_file).name if s.video_file else None,
         })
 
 @app.route('/api/download/<path:filename>')
@@ -297,6 +394,67 @@ def download_file(filename):
             return send_file(file_path, as_attachment=True)
         else:
             return jsonify({'error': 'File not found'}), 404
+    except Exception as e:
+        return jsonify({'error': str(e)}), 500
+
+@app.route('/api/stream/<path:filename>')
+def stream_file(filename):
+    """Stream clip for in-browser playback with range request support"""
+    try:
+        from flask import Response, request as flask_request
+        import os
+
+        file_path = OUTPUTS_DIR / filename
+        if not file_path.exists():
+            return jsonify({'error': 'File not found'}), 404
+
+        file_size = os.path.getsize(file_path)
+        range_header = flask_request.headers.get('Range', None)
+
+        if range_header:
+            # Parse range header e.g. "bytes=0-1023"
+            byte_start, byte_end = 0, None
+            match = re.search(r'bytes=(\d+)-(\d*)', range_header)
+            if match:
+                byte_start = int(match.group(1))
+                byte_end   = int(match.group(2)) if match.group(2) else file_size - 1
+
+            byte_end   = min(byte_end, file_size - 1)
+            length     = byte_end - byte_start + 1
+
+            with open(file_path, 'rb') as f:
+                f.seek(byte_start)
+                data = f.read(length)
+
+            response = Response(
+                data,
+                206,
+                mimetype='video/mp4',
+                direct_passthrough=True
+            )
+            response.headers['Content-Range']  = f'bytes {byte_start}-{byte_end}/{file_size}'
+            response.headers['Accept-Ranges']  = 'bytes'
+            response.headers['Content-Length'] = str(length)
+            return response
+        else:
+            # Full file
+            response = send_file(file_path, mimetype='video/mp4', as_attachment=False)
+            response.headers['Accept-Ranges']  = 'bytes'
+            response.headers['Content-Length'] = str(file_size)
+            return response
+
+    except Exception as e:
+        return jsonify({'error': str(e)}), 500
+
+@app.route('/api/download-video/<path:filename>')
+def download_video(filename):
+    """Download the original downloaded video"""
+    try:
+        from config import DOWNLOADS_DIR
+        file_path = DOWNLOADS_DIR / filename
+        if file_path.exists():
+            return send_file(file_path, as_attachment=True)
+        return jsonify({'error': 'File not found'}), 404
     except Exception as e:
         return jsonify({'error': str(e)}), 500
 
@@ -383,8 +541,8 @@ if __name__ == '__main__':
     print("🎬 YouTube to Viral Clips - Web UI")
     print("=" * 50)
     print("🌐 Starting web server...")
-    print("📱 Open: http://localhost:5000")
+    print("📱 Open: http://localhost:5001")
     print("🛑 Stop: Ctrl+C")
     print("=" * 50)
     
-    app.run(debug=True, host='0.0.0.0', port=5000)
+    app.run(debug=True, host='0.0.0.0', port=5001)
