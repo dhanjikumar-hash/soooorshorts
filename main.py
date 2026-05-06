@@ -2,6 +2,7 @@
 
 import argparse
 import sys
+import threading
 from pathlib import Path
 from typing import List, Optional
 import json
@@ -102,14 +103,97 @@ Examples:
         
         print(f"\n🤖 Analyzing transcript for viral moments (provider: {args.provider})...")
         analyzer = ViralMomentAnalyzer(provider=args.provider)
-        viral_moments = analyzer.analyze_transcript(transcript)
+
+        # --- Streaming pipeline setup ---
+        processor_stream = VideoProcessor()
+        stream_lock = threading.Lock()
+        streamed_clips = []          # clips extracted while analysis still runs
+        clip_counter = [0]
+
+        def on_moment_found(moment):
+            """Called immediately when a chunk scores above threshold."""
+            with stream_lock:
+                clip_counter[0] += 1
+                idx = clip_counter[0]
+
+            print(f"\n🚀 [Streaming] Clip {idx} queued (score {moment['score']:.1f}) — extracting now...")
+            try:
+                refined = analyzer.refine_moments([moment], transcript)
+                validated = processor_stream.validate_timestamps(video_path, refined)
+                if not validated:
+                    return
+                m = validated[0]
+                output_name = f"viral_clip_{idx}_score_{m['score']:.1f}"
+                clip_path = processor_stream.extract_clip(
+                    video_path, m['start'], m['end'],
+                    output_name,
+                    vertical_format=(args.format == 'vertical')
+                )
+                metadata_path = Path(clip_path).with_suffix('.json')
+                with open(metadata_path, 'w') as f:
+                    json.dump({
+                        'original_video': str(video_path),
+                        'start_time': m['start'],
+                        'end_time': m['end'],
+                        'duration': m['duration'],
+                        'score': m['score'],
+                        'reason': m['reason'],
+                        'original_start': m.get('original_start', m['start']),
+                        'original_end': m.get('original_end', m['end']),
+                    }, f, indent=2)
+                with stream_lock:
+                    streamed_clips.append((clip_path, m))
+                print(f"✅ [Streaming] Clip {idx} ready: {Path(clip_path).name}")
+            except Exception as e:
+                print(f"⚠️  [Streaming] Clip {idx} failed: {e}")
+
+        # Run analysis — clips are extracted in background as each chunk qualifies
+        viral_moments = analyzer.analyze_transcript(
+            transcript,
+            on_moment_found=on_moment_found
+        )
         
         if not viral_moments:
-            print("\n❌ No viral moments found with sufficient score.")
-            print("Try a different video or adjust the viral score threshold.")
-            sys.exit(0)
-        
+            if streamed_clips:
+                print(f"\n⚠️  Analysis threshold not met but {len(streamed_clips)} clips were streamed.")
+            else:
+                print("\n❌ No viral moments found with sufficient score.")
+                print("Try a different video or adjust the viral score threshold.")
+                sys.exit(0)
+
         print(f"✅ Found {len(viral_moments)} potential viral moments!")
+
+        # Use streamed clips (already extracted during analysis)
+        with stream_lock:
+            clip_paths   = [c[0] for c in streamed_clips]
+            validated_moments = [c[1] for c in streamed_clips]
+
+        # If we need more clips than were streamed, top up from remaining moments
+        if len(clip_paths) < args.clips:
+            already_streamed_starts = {m['start'] for m in validated_moments}
+            remaining = [
+                m for m in viral_moments
+                if m['start'] not in already_streamed_starts
+                   and m['score'] >= args.min_score
+            ]
+            remaining = select_moments(remaining, args.clips - len(clip_paths))
+
+            if remaining:
+                print(f"\n✂️  Extracting {len(remaining)} additional clips...")
+                processor_extra = VideoProcessor()
+                extra_refined   = analyzer.refine_moments(remaining, transcript)
+                extra_validated = processor_extra.validate_timestamps(video_path, extra_refined)
+
+                def extra_progress(done, total):
+                    print(f"Extra clips: {done}/{total}")
+
+                extra_paths = processor_extra.extract_multiple_clips_parallel(
+                    video_path, extra_validated, "viral_clip_extra", extra_progress
+                )
+                clip_paths.extend(extra_paths)
+                validated_moments.extend(extra_validated)
+
+        print(f"\n✅ Total clips ready: {len(clip_paths)}")
         
         # Filter by minimum score
         high_scoring_moments = [m for m in viral_moments if m['score'] >= args.min_score]

@@ -3,497 +3,341 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>YouTube to Viral Clips - Advanced AI Studio</title>
+    <title>Viral Clips Studio</title>
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
     <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" rel="stylesheet">
-    <link href="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.min.css" rel="stylesheet">
     <link href="{{ url_for('static', filename='css/style.css') }}" rel="stylesheet">
 </head>
 <body>
-    <div class="container-fluid">
-        <!-- Advanced Header -->
-        <nav class="navbar navbar-dark bg-dark mb-4">
-            <div class="container">
-                <span class="navbar-brand mb-0 h1">
-                    <i class="fas fa-video me-2"></i>
-                    YouTube to Viral Clips
-                    <span class="badge bg-success ms-2">AI Studio</span>
-                    <span class="badge bg-info ms-1">100% Local</span>
+
+    <!-- Top Nav -->
+    <header class="app-header">
+        <div class="header-inner">
+            <div class="brand">
+                <span class="brand-icon"><i class="fas fa-film"></i></span>
+                <span class="brand-name">Viral Clips Studio</span>
+                <span class="brand-tag">Local AI</span>
+            </div>
+            <div class="header-meta">
+                <span class="meta-pill">
+                    <i class="fas fa-robot"></i>
+                    {{ ai_provider|title }} · {{ model_name }}
                 </span>
-                <div class="d-flex align-items-center">
-                    <div class="me-3">
-                        <small class="text-light">
-                            <i class="fas fa-robot me-1"></i>
-                            {{ ai_provider|title }}: {{ model_name }}
-                        </small>
-                    </div>
-                    <div class="me-3">
-                        <small class="text-light">
-                            <i class="fas fa-microphone me-1"></i>
-                            Whisper: {{ whisper_model }}
-                        </small>
-                    </div>
-                    <button class="btn btn-outline-light btn-sm" onclick="checkSystem()">
-                        <i class="fas fa-check-circle me-1"></i>
-                        System Check
-                    </button>
-                </div>
+                <span class="meta-pill">
+                    <i class="fas fa-microphone"></i>
+                    Whisper {{ whisper_model }}
+                </span>
+                <button class="btn-ghost" onclick="checkSystem()">
+                    <i class="fas fa-circle-check"></i>
+                    System
+                </button>
             </div>
-        </nav>
+        </div>
+    </header>
 
-        <div class="container">
-            <!-- System Status Alert -->
-            <div id="systemAlert" class="alert alert-info d-none" role="alert">
-                <i class="fas fa-info-circle me-2"></i>
-                <span id="systemMessage">Checking system requirements...</span>
-            </div>
+    <!-- Status Bar -->
+    <div id="statusBar" class="status-bar d-none">
+        <div class="status-bar-inner">
+            <i class="fas fa-info-circle"></i>
+            <span id="statusBarMsg"></span>
+        </div>
+    </div>
 
-            <!-- Main Dashboard -->
-            <div class="row">
-                <!-- Left Panel - Input & Settings -->
-                <div class="col-lg-8">
-                    <div class="card shadow mb-4">
-                        <div class="card-header bg-primary text-white">
-                            <h5 class="mb-0">
-                                <i class="fas fa-magic me-2"></i>
-                                AI-Powered Viral Clip Generator
-                            </h5>
-                        </div>
-                        <div class="card-body">
-                            <form id="processForm">
-                                <!-- Advanced Input Section -->
-                                <div class="mb-4">
-                                    <label class="form-label fw-bold">
-                                        <i class="fas fa-link me-1"></i>
-                                        Video Source
-                                    </label>
-                                    <div class="row">
-                                        <div class="col-md-6">
-                                            <div class="input-group">
-                                                <span class="input-group-text">
-                                                    <i class="fab fa-youtube text-danger"></i>
-                                                </span>
-                                                <input type="url" class="form-control" id="videoUrl" 
-                                                       placeholder="https://youtube.com/watch?v=..." 
-                                                       value="https://youtube.com/watch?v=dQw4w9WgXcQ">
-                                            </div>
-                                            <small class="text-muted">YouTube video URL</small>
-                                        </div>
-                                        <div class="col-md-6">
-                                            <div class="input-group">
-                                                <input type="file" class="form-control" id="videoFile" 
-                                                       accept=".mp4,.avi,.mov,.mkv,.webm">
-                                                <label class="input-group-text" for="videoFile">
-                                                    <i class="fas fa-upload"></i>
-                                                </label>
-                                            </div>
-                                            <small class="text-muted">Or upload local video (max 500MB)</small>
-                                        </div>
-                                    </div>
-                                </div>
+    <main class="app-main">
+        <div class="app-layout">
 
-                                <!-- Advanced Settings Grid -->
-                                <div class="row mb-3">
-                                    <div class="col-md-3">
-                                        <label class="form-label">
-                                            <i class="fas fa-film me-1"></i>
-                                            Quality
-                                        </label>
-                                        <select class="form-select" id="quality">
-                                            <option value="360p">360p (Fast)</option>
-                                            <option value="480p">480p (Good)</option>
-                                            <option value="720p" selected>720p (Best)</option>
-                                            <option value="1080p">1080p (Premium)</option>
-                                        </select>
-                                    </div>
-                                    <div class="col-md-3">
-                                        <label class="form-label">
-                                            <i class="fas fa-scissors me-1"></i>
-                                            Clips Count
-                                        </label>
-                                        <input type="number" class="form-control" id="numClips" 
-                                               value="5" min="1" max="10">
-                                    </div>
-                                    <div class="col-md-3">
-                                        <label class="form-label">
-                                            <i class="fas fa-star me-1"></i>
-                                            Viral Score
-                                        </label>
-                                        <input type="range" class="form-range" id="minScore" 
-                                               value="6.0" min="0" max="10" step="0.1">
-                                        <small class="text-muted">Score: <span id="scoreValue">6.0</span>/10</small>
-                                    </div>
-                                    <div class="col-md-3">
-                                        <label class="form-label">
-                                            <i class="fas fa-mobile-alt me-1"></i>
-                                            Format
-                                        </label>
-                                        <select class="form-select" id="outputFormat">
-                                            <option value="vertical" selected>📱 Vertical (9:16)</option>
-                                            <option value="horizontal">🖥️ Horizontal (16:9)</option>
-                                        </select>
-                                    </div>
-                                </div>
+            <!-- LEFT: Form -->
+            <section class="panel panel-form">
 
-                                <!-- Advanced AI & Style Settings -->
-                                <div class="row mb-4">
-                                    <div class="col-md-4">
-                                        <label class="form-label">
-                                            <i class="fas fa-font me-1"></i>
-                                            Subtitle Style
-                                        </label>
-                                        <select class="form-select" id="subtitleStyle">
-                                            {% for style in subtitle_styles %}
-                                            <option value="{{ style }}" {% if style == 'Classic' %}selected{% endif %}>
-                                                {{ style }}
-                                            </option>
-                                            {% endfor %}
-                                        </select>
-                                    </div>
-                                    <div class="col-md-4">
-                                        <label class="form-label">
-                                            <i class="fas fa-robot me-1"></i>
-                                            AI Provider
-                                        </label>
-                                        <select class="form-select" id="aiProvider">
-                                            <option value="ollama" selected>🤖 Ollama (Local)</option>
-                                            <option value="openai">🌐 OpenAI (API)</option>
-                                            <option value="anthropic">🧠 Anthropic (API)</option>
-                                        </select>
-                                    </div>
-                                    <div class="col-md-4">
-                                        <label class="form-label">
-                                            <i class="fas fa-language me-1"></i>
-                                            Language
-                                        </label>
-                                        <select class="form-select" id="language">
-                                            <option value="auto" selected>🌍 Auto-detect</option>
-                                            <option value="en">🇺🇸 English</option>
-                                            <option value="hi">🇮🇳 Hindi</option>
-                                            <option value="es">🇪🇸 Spanish</option>
-                                            <option value="fr">🇫🇷 French</option>
-                                            <option value="de">🇩🇪 German</option>
-                                        </select>
-                                    </div>
-                                </div>
-
-                                <!-- Advanced Options -->
-                                <div class="row mb-4">
-                                    <div class="col-md-6">
-                                        <div class="form-check form-switch">
-                                            <input class="form-check-input" type="checkbox" id="addSubtitles" checked>
-                                            <label class="form-check-label" for="addSubtitles">
-                                                <i class="fas fa-closed-captioning me-1"></i>
-                                                Add Animated Subtitles
-                                            </label>
-                                        </div>
-                                    </div>
-                                    <div class="col-md-6">
-                                        <div class="form-check form-switch">
-                                            <input class="form-check-input" type="checkbox" id="parallelProcessing" checked>
-                                            <label class="form-check-label" for="parallelProcessing">
-                                                <i class="fas fa-bolt me-1"></i>
-                                                Parallel Processing (Faster)
-                                            </label>
-                                        </div>
-                                    </div>
-                                </div>
-
-                                <!-- Submit Button -->
-                                <div class="d-grid">
-                                    <button type="submit" class="btn btn-primary btn-lg" id="processBtn">
-                                        <i class="fas fa-magic me-2"></i>
-                                        Generate Viral Clips with AI
-                                    </button>
-                                </div>
-                            </form>
-                        </div>
+                <!-- Source -->
+                <div class="form-section">
+                    <label class="section-label">Video Source</label>
+                    <div class="source-tabs">
+                        <button class="source-tab active" onclick="switchSource('url', this)">
+                            <i class="fab fa-youtube"></i> YouTube URL
+                        </button>
+                        <button class="source-tab" onclick="switchSource('file', this)">
+                            <i class="fas fa-upload"></i> Upload File
+                        </button>
+                    </div>
+                    <div id="sourceUrl" class="source-input">
+                        <input type="url" id="videoUrl" class="app-input"
+                               placeholder="https://youtube.com/watch?v=..."
+                               value="https://youtube.com/watch?v=dQw4w9WgXcQ">
+                    </div>
+                    <div id="sourceFile" class="source-input d-none">
+                        <label class="file-drop" id="fileDrop">
+                            <i class="fas fa-cloud-upload-alt"></i>
+                            <span>Drop video here or click to browse</span>
+                            <small>MP4, MOV, MKV, WEBM · Max 500MB</small>
+                            <input type="file" id="videoFile" accept=".mp4,.avi,.mov,.mkv,.webm" hidden>
+                        </label>
                     </div>
                 </div>
 
-                <!-- Right Panel - Analytics & Tips -->
-                <div class="col-lg-4">
-                    <!-- Performance Stats -->
-                    <div class="card shadow mb-4">
-                        <div class="card-header bg-success text-white">
-                            <h6 class="mb-0">
-                                <i class="fas fa-tachometer-alt me-2"></i>
-                                Performance Stats
-                            </h6>
-                        </div>
-                        <div class="card-body">
-                            <div class="row text-center">
-                                <div class="col-4">
-                                    <div class="stat-item">
-                                        <i class="fas fa-bolt text-warning fa-2x"></i>
-                                        <h6 class="mt-2">Speed</h6>
-                                        <span class="badge bg-success">3-4x Faster</span>
-                                    </div>
-                                </div>
-                                <div class="col-4">
-                                    <div class="stat-item">
-                                        <i class="fas fa-cpu text-info fa-2x"></i>
-                                        <h6 class="mt-2">Parallel</h6>
-                                        <span class="badge bg-info">4 Workers</span>
-                                    </div>
-                                </div>
-                                <div class="col-4">
-                                    <div class="stat-item">
-                                        <i class="fas fa-shield-alt text-success fa-2x"></i>
-                                        <h6 class="mt-2">Local</h6>
-                                        <span class="badge bg-success">100% Private</span>
-                                    </div>
-                                </div>
-                            </div>
-                        </div>
-                    </div>
+                <!-- Settings Grid -->
+                <div class="form-section">
+                    <label class="section-label">Settings</label>
+                    <div class="settings-grid">
 
-                    <!-- Pro Tips -->
-                    <div class="card shadow mb-4">
-                        <div class="card-header bg-info text-white">
-                            <h6 class="mb-0">
-                                <i class="fas fa-lightbulb me-2"></i>
-                                Pro Tips for Viral Content
-                            </h6>
+                        <div class="setting-item">
+                            <label class="setting-label">Quality</label>
+                            <select class="app-select" id="quality">
+                                <option value="360p">360p — Fast</option>
+                                <option value="480p">480p — Good</option>
+                                <option value="720p" selected>720p — Best</option>
+                                <option value="1080p">1080p — Premium</option>
+                            </select>
                         </div>
-                        <div class="card-body">
-                            <ul class="list-unstyled mb-0">
-                                <li class="mb-2">
-                                    <i class="fas fa-check text-success me-2"></i>
-                                    <strong>Best Content:</strong> Podcasts, interviews, tutorials
-                                </li>
-                                <li class="mb-2">
-                                    <i class="fas fa-check text-success me-2"></i>
-                                    <strong>Vertical Format:</strong> Perfect for TikTok/Reels/Shorts
-                                </li>
-                                <li class="mb-2">
-                                    <i class="fas fa-check text-success me-2"></i>
-                                    <strong>Lower Score:</strong> More clips (try 5.0-6.0)
-                                </li>
-                                <li class="mb-2">
-                                    <i class="fas fa-check text-success me-2"></i>
-                                    <strong>Hindi Content:</strong> Use qwen2.5:7b model
-                                </li>
-                                <li class="mb-0">
-                                    <i class="fas fa-check text-success me-2"></i>
-                                    <strong>Parallel Mode:</strong> 60-70% faster processing
-                                </li>
-                            </ul>
-                        </div>
-                    </div>
 
-                    <!-- Subtitle Styles Preview -->
-                    <div class="card shadow">
-                        <div class="card-header bg-warning text-dark">
-                            <h6 class="mb-0">
-                                <i class="fas fa-palette me-2"></i>
-                                Subtitle Styles Preview
-                            </h6>
-                        </div>
-                        <div class="card-body">
-                            <div class="subtitle-preview mb-2" style="background: #000; color: #fff; padding: 8px; border: 2px solid #000; text-align: center; border-radius: 4px;">
-                                <strong>Classic</strong> - White with black outline
-                            </div>
-                            <div class="subtitle-preview mb-2" style="background: #000; color: #ffff00; padding: 8px; border: 3px solid #000; text-align: center; border-radius: 4px;">
-                                <strong>Bold Yellow</strong> - Yellow with thick outline
-                            </div>
-                            <div class="subtitle-preview mb-2" style="background: #000; color: #ffff00; padding: 8px; border: 3px solid #000; text-align: center; border-radius: 4px;">
-                                <strong>Submagic Yellow</strong> - With smart emojis 🔥
-                            </div>
-                            <div class="subtitle-preview mb-2" style="background: #000; color: #00ffff; padding: 8px; border: 2px solid #8000ff; text-align: center; border-radius: 4px;">
-                                <strong>Neon</strong> - Cyan with purple glow
-                            </div>
-                            <div class="subtitle-preview" style="background: #000; color: #fff; padding: 8px; border: 6px solid #000; text-align: center; border-radius: 4px; font-size: 18px;">
-                                <strong>Viral Bold</strong> - Maximum impact
+                        <div class="setting-item">
+                            <label class="setting-label">Clips to Generate</label>
+                            <div class="number-input">
+                                <button onclick="adjustNum('numClips',-1)">−</button>
+                                <input type="number" id="numClips" value="5" min="1" max="10" readonly>
+                                <button onclick="adjustNum('numClips',1)">+</button>
                             </div>
                         </div>
-                    </div>
-                </div>
-            </div>
 
-            <!-- Advanced Progress Section -->
-            <div id="progressSection" class="row mt-4 d-none">
-                <div class="col-12">
-                    <div class="card shadow">
-                        <div class="card-header bg-warning text-dark">
-                            <div class="d-flex justify-content-between align-items-center">
-                                <h5 class="mb-0">
-                                    <i class="fas fa-cog fa-spin me-2"></i>
-                                    AI Processing Pipeline
-                                </h5>
-                                <button class="btn btn-sm btn-outline-danger" onclick="cancelProcessing()">
-                                    <i class="fas fa-stop me-1"></i>
-                                    Cancel
+                        <div class="setting-item">
+                            <label class="setting-label">
+                                Viral Score Threshold
+                                <span class="score-badge" id="scoreDisplay">6.0</span>
+                            </label>
+                            <input type="range" class="app-range" id="minScore"
+                                   value="6.0" min="0" max="10" step="0.1"
+                                   oninput="document.getElementById('scoreDisplay').textContent=parseFloat(this.value).toFixed(1)">
+                            <div class="range-labels">
+                                <span>More clips</span>
+                                <span>Higher quality</span>
+                            </div>
+                        </div>
+
+                        <div class="setting-item">
+                            <label class="setting-label">Output Format</label>
+                            <div class="format-toggle">
+                                <button class="format-btn active" id="fmtVertical" onclick="setFormat('vertical')">
+                                    <i class="fas fa-mobile-alt"></i>
+                                    <span>Vertical</span>
+                                    <small>9:16</small>
+                                </button>
+                                <button class="format-btn" id="fmtHorizontal" onclick="setFormat('horizontal')">
+                                    <i class="fas fa-desktop"></i>
+                                    <span>Horizontal</span>
+                                    <small>16:9</small>
                                 </button>
                             </div>
+                            <input type="hidden" id="outputFormat" value="vertical">
                         </div>
-                        <div class="card-body">
-                            <!-- Overall Progress -->
-                            <div class="mb-4">
-                                <div class="d-flex justify-content-between mb-2">
-                                    <span class="fw-bold">Overall Progress</span>
-                                    <span id="elapsedTime" class="text-muted">00:00:00</span>
-                                </div>
-                                <div class="progress mb-2" style="height: 25px;">
-                                    <div id="progressBar" class="progress-bar progress-bar-striped progress-bar-animated" 
-                                         role="progressbar" style="width: 0%">
-                                        <span id="progressText">0%</span>
-                                    </div>
-                                </div>
-                                <div id="statusMessage" class="text-center">Starting...</div>
-                            </div>
 
-                            <!-- Detailed Pipeline Steps -->
-                            <div class="row">
-                                <div class="col-md-6">
-                                    <h6><i class="fas fa-list me-2"></i>Processing Steps</h6>
-                                    <div class="pipeline-steps">
-                                        <div class="step" id="step-download">
-                                            <i class="fas fa-download me-2"></i>
-                                            <span>Download Video</span>
-                                            <div class="step-status">Waiting...</div>
-                                        </div>
-                                        <div class="step" id="step-transcribe">
-                                            <i class="fas fa-microphone me-2"></i>
-                                            <span>AI Transcription</span>
-                                            <div class="step-status">Waiting...</div>
-                                        </div>
-                                        <div class="step" id="step-analyze">
-                                            <i class="fas fa-brain me-2"></i>
-                                            <span>Viral Analysis</span>
-                                            <div class="step-status">Waiting...</div>
-                                        </div>
-                                        <div class="step" id="step-extract">
-                                            <i class="fas fa-scissors me-2"></i>
-                                            <span>Extract Clips</span>
-                                            <div class="step-status">Waiting...</div>
-                                        </div>
-                                        <div class="step" id="step-subtitles">
-                                            <i class="fas fa-closed-captioning me-2"></i>
-                                            <span>Add Subtitles</span>
-                                            <div class="step-status">Waiting...</div>
-                                        </div>
-                                    </div>
+                        <div class="setting-item">
+                            <label class="setting-label">Subtitle Style</label>
+                            <select class="app-select" id="subtitleStyle">
+                                {% for style in subtitle_styles %}
+                                <option value="{{ style }}" {% if style == 'Classic' %}selected{% endif %}>{{ style }}</option>
+                                {% endfor %}
+                            </select>
+                        </div>
+
+                        <div class="setting-item">
+                            <label class="setting-label">AI Provider</label>
+                            <select class="app-select" id="aiProvider">
+                                <option value="ollama" selected>Ollama — Local</option>
+                                <option value="openai">OpenAI — API</option>
+                                <option value="anthropic">Anthropic — API</option>
+                            </select>
+                        </div>
+
+                        <div class="setting-item">
+                            <label class="setting-label">Language</label>
+                            <select class="app-select" id="language">
+                                <option value="auto" selected>Auto-detect</option>
+                                <option value="en">English</option>
+                                <option value="hi">Hindi</option>
+                                <option value="es">Spanish</option>
+                                <option value="fr">French</option>
+                                <option value="de">German</option>
+                            </select>
+                        </div>
+
+                        <div class="setting-item setting-item--full">
+                            <div class="toggle-row">
+                                <div class="toggle-item">
+                                    <label class="toggle-label" for="addSubtitles">
+                                        <i class="fas fa-closed-captioning"></i>
+                                        Animated Subtitles
+                                    </label>
+                                    <label class="app-toggle">
+                                        <input type="checkbox" id="addSubtitles" checked>
+                                        <span class="toggle-track"></span>
+                                    </label>
                                 </div>
-                                <div class="col-md-6">
-                                    <h6><i class="fas fa-chart-line me-2"></i>Live Analytics</h6>
-                                    <div class="analytics-panel">
-                                        <div class="metric">
-                                            <span class="metric-label">Clips Found:</span>
-                                            <span class="metric-value" id="clipsFound">0</span>
-                                        </div>
-                                        <div class="metric">
-                                            <span class="metric-label">Avg Score:</span>
-                                            <span class="metric-value" id="avgScore">0.0</span>
-                                        </div>
-                                        <div class="metric">
-                                            <span class="metric-label">Processing Speed:</span>
-                                            <span class="metric-value" id="processingSpeed">0x</span>
-                                        </div>
-                                        <div class="metric">
-                                            <span class="metric-label">ETA:</span>
-                                            <span class="metric-value" id="eta">Calculating...</span>
-                                        </div>
-                                    </div>
+                                <div class="toggle-item">
+                                    <label class="toggle-label" for="parallelProcessing">
+                                        <i class="fas fa-bolt"></i>
+                                        Parallel Processing
+                                    </label>
+                                    <label class="app-toggle">
+                                        <input type="checkbox" id="parallelProcessing" checked>
+                                        <span class="toggle-track"></span>
+                                    </label>
                                 </div>
                             </div>
+                        </div>
+
+                    </div>
+                </div>
+
+                <!-- Submit -->
+                <button class="btn-primary-full" id="processBtn" onclick="handleSubmit()">
+                    <i class="fas fa-wand-magic-sparkles"></i>
+                    Generate Viral Clips
+                </button>
+
+            </section>
+
+            <!-- RIGHT: Info + Progress + Results -->
+            <section class="panel panel-right">
+
+                <!-- Info Cards (shown before processing) -->
+                <div id="infoPanel">
+                    <div class="info-card">
+                        <div class="info-card-header">
+                            <i class="fas fa-circle-info"></i>
+                            How it works
+                        </div>
+                        <ol class="steps-list">
+                            <li><span>Download</span> video from YouTube or local file</li>
+                            <li><span>Transcribe</span> audio using Whisper AI</li>
+                            <li><span>Analyze</span> transcript for viral moments</li>
+                            <li><span>Extract</span> clips with face-aware cropping</li>
+                            <li><span>Add</span> animated subtitles</li>
+                        </ol>
+                    </div>
+
+                    <div class="info-card">
+                        <div class="info-card-header">
+                            <i class="fas fa-lightbulb"></i>
+                            Tips for best results
+                        </div>
+                        <ul class="tips-list">
+                            <li>Use podcasts, interviews, or tutorials</li>
+                            <li>Longer videos give more viral moments</li>
+                            <li>Lower score threshold = more clips</li>
+                            <li>Hindi content: use qwen2.5:7b model</li>
+                        </ul>
+                    </div>
+
+                    <div class="info-card">
+                        <div class="info-card-header">
+                            <i class="fas fa-palette"></i>
+                            Subtitle styles
+                        </div>
+                        <div class="style-previews">
+                            <div class="style-preview style-classic">Classic</div>
+                            <div class="style-preview style-yellow">Bold Yellow</div>
+                            <div class="style-preview style-neon">Neon</div>
+                            <div class="style-preview style-bold">Viral Bold</div>
                         </div>
                     </div>
                 </div>
-            </div>
 
-            <!-- Advanced Results Section -->
-            <div id="resultsSection" class="row mt-4 d-none">
-                <div class="col-12">
-                    <div class="card shadow">
-                        <div class="card-header bg-success text-white">
-                            <div class="d-flex justify-content-between align-items-center">
-                                <h5 class="mb-0">
-                                    <i class="fas fa-trophy me-2"></i>
-                                    Viral Clips Generated
-                                </h5>
-                                <div>
-                                    <button class="btn btn-light btn-sm me-2" onclick="showAnalytics()">
-                                        <i class="fas fa-chart-bar me-1"></i>
-                                        Analytics
-                                    </button>
-                                    <button class="btn btn-light btn-sm" onclick="exportResults()">
-                                        <i class="fas fa-download me-1"></i>
-                                        Export All
-                                    </button>
+                <!-- Progress Panel (shown during processing) -->
+                <div id="progressPanel" class="d-none">
+                    <div class="progress-card">
+                        <div class="progress-header">
+                            <span class="progress-title">Processing</span>
+                            <span class="progress-time" id="elapsedTime">0:00</span>
+                        </div>
+
+                        <div class="progress-bar-wrap">
+                            <div class="progress-bar-track">
+                                <div class="progress-bar-fill" id="progressFill" style="width:0%"></div>
+                            </div>
+                            <span class="progress-pct" id="progressPct">0%</span>
+                        </div>
+
+                        <p class="progress-msg" id="progressMsg">Starting...</p>
+
+                        <div class="pipeline">
+                            <div class="pipe-step" id="pipe-downloading">
+                                <div class="pipe-dot"></div>
+                                <div class="pipe-info">
+                                    <span class="pipe-name">Download</span>
+                                    <span class="pipe-status" id="ps-downloading">Waiting</span>
+                                </div>
+                            </div>
+                            <div class="pipe-step" id="pipe-transcribing">
+                                <div class="pipe-dot"></div>
+                                <div class="pipe-info">
+                                    <span class="pipe-name">Transcribe</span>
+                                    <span class="pipe-status" id="ps-transcribing">Waiting</span>
+                                </div>
+                            </div>
+                            <div class="pipe-step" id="pipe-analyzing">
+                                <div class="pipe-dot"></div>
+                                <div class="pipe-info">
+                                    <span class="pipe-name">AI Analysis</span>
+                                    <span class="pipe-status" id="ps-analyzing">Waiting</span>
+                                </div>
+                            </div>
+                            <div class="pipe-step" id="pipe-extracting">
+                                <div class="pipe-dot"></div>
+                                <div class="pipe-info">
+                                    <span class="pipe-name">Extract Clips</span>
+                                    <span class="pipe-status" id="ps-extracting">Waiting</span>
+                                </div>
+                            </div>
+                            <div class="pipe-step" id="pipe-subtitles">
+                                <div class="pipe-dot"></div>
+                                <div class="pipe-info">
+                                    <span class="pipe-name">Subtitles</span>
+                                    <span class="pipe-status" id="ps-subtitles">Waiting</span>
                                 </div>
                             </div>
                         </div>
-                        <div class="card-body">
-                            <div id="resultsContent">
-                                <!-- Results will be populated here -->
-                            </div>
-                        </div>
+
+                        <button class="btn-cancel" onclick="cancelProcessing()">
+                            <i class="fas fa-xmark"></i> Cancel
+                        </button>
                     </div>
                 </div>
-            </div>
+
+                <!-- Results Panel -->
+                <div id="resultsPanel" class="d-none">
+                    <div class="results-header">
+                        <div>
+                            <h3 class="results-title" id="resultsTitle">Clips Ready</h3>
+                            <p class="results-sub" id="resultsSub"></p>
+                        </div>
+                        <button class="btn-ghost" onclick="resetForm()">
+                            <i class="fas fa-plus"></i> New
+                        </button>
+                    </div>
+                    <div id="clipsList"></div>
+                </div>
+
+            </section>
         </div>
-    </div>
+    </main>
 
-    <!-- Advanced Modals -->
     <!-- System Check Modal -->
-    <div class="modal fade" id="systemModal" tabindex="-1">
-        <div class="modal-dialog modal-lg">
-            <div class="modal-content">
-                <div class="modal-header">
-                    <h5 class="modal-title">
-                        <i class="fas fa-check-circle me-2"></i>
-                        Advanced System Check
-                    </h5>
-                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
-                </div>
-                <div class="modal-body">
-                    <div id="systemCheckContent">
-                        <div class="text-center">
-                            <i class="fas fa-spinner fa-spin fa-2x mb-3"></i>
-                            <p>Running comprehensive system diagnostics...</p>
-                        </div>
-                    </div>
-                </div>
-                <div class="modal-footer">
-                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Close</button>
-                    <button type="button" class="btn btn-primary" onclick="installModel()" id="installModelBtn" style="display: none;">
-                        <i class="fas fa-download me-1"></i>
-                        Install AI Model
-                    </button>
+    <div class="modal-overlay d-none" id="sysModal">
+        <div class="modal-box">
+            <div class="modal-head">
+                <span>System Check</span>
+                <button onclick="closeSysModal()"><i class="fas fa-xmark"></i></button>
+            </div>
+            <div class="modal-body" id="sysModalBody">
+                <div class="checking">
+                    <i class="fas fa-spinner fa-spin"></i>
+                    Checking system...
                 </div>
             </div>
         </div>
     </div>
 
-    <!-- Analytics Modal -->
-    <div class="modal fade" id="analyticsModal" tabindex="-1">
-        <div class="modal-dialog modal-xl">
-            <div class="modal-content">
-                <div class="modal-header">
-                    <h5 class="modal-title">
-                        <i class="fas fa-chart-line me-2"></i>
-                        Advanced Analytics Dashboard
-                    </h5>
-                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
-                </div>
-                <div class="modal-body">
-                    <div class="row">
-                        <div class="col-md-6">
-                            <canvas id="scoreChart"></canvas>
-                        </div>
-                        <div class="col-md-6">
-                            <canvas id="durationChart"></canvas>
-                        </div>
-                    </div>
-                </div>
-            </div>
-        </div>
-    </div>
-
-    <!-- Scripts -->
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
-    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.min.js"></script>
     <script src="{{ url_for('static', filename='js/app.js') }}"></script>
 </body>
 </html>

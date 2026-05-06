@@ -76,9 +76,14 @@ def system_check():
             from config import OLLAMA_HOST
             client = ollama.Client(host=OLLAMA_HOST)
             model_list = client.list()
-            models = [model['name'] for model in model_list['models']]
-        except:
-            pass
+            raw = model_list.get('models', []) if isinstance(model_list, dict) else getattr(model_list, 'models', [])
+            for m in raw:
+                # Handle both dict and object responses
+                name = m.get('name') if isinstance(m, dict) else getattr(m, 'name', None)
+                if name:
+                    models.append(name)
+        except Exception as e:
+            print(f"Ollama check error: {e}")
         
         # Check FFmpeg
         ffmpeg_ok = False

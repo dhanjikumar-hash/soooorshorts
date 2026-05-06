@@ -187,7 +187,7 @@ class ViralMomentAnalyzer:
         except Exception as e:
             print(f"Warning: Failed to save cache: {e}")
 
-    def analyze_transcript(self, transcript: Dict, chunk_duration: int = 30, strategy: str = None) -> List[Dict]:
+    def analyze_transcript(self, transcript: Dict, chunk_duration: int = 30, strategy: str = None, on_moment_found=None) -> List[Dict]:
         strategy = strategy or CHUNK_STRATEGY
         threshold = max(MIN_VIRAL_SCORE - 1.0, 4.0)
 
@@ -222,6 +222,7 @@ class ViralMomentAnalyzer:
             )
         else:
             print(f"Analyzing {total_chunks} chunks for viral potential...")
+
         viral_moments = []
         analyzed_chunks = []
 
@@ -270,7 +271,7 @@ class ViralMomentAnalyzer:
                         'reason': reason,
                     })
 
-                    # Filter: score must beat threshold (parse failures return 0.0, filtered out)
+                    # Filter: score must beat threshold
                     if score >= threshold:
                         viral_moment = {
                             'start': chunk['start'],
@@ -281,6 +282,13 @@ class ViralMomentAnalyzer:
                             'text': chunk['text'][:200] + '...' if len(chunk['text']) > 200 else chunk['text']
                         }
                         viral_moments.append(viral_moment)
+
+                        # --- STREAMING: fire clip extraction immediately ---
+                        if on_moment_found:
+                            try:
+                                on_moment_found(viral_moment)
+                            except Exception as cb_err:
+                                print(f"[streaming] on_moment_found callback error: {cb_err}")
 
             cursor += len(batch)
 
